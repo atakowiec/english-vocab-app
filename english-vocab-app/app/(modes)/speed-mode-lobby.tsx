@@ -21,7 +21,7 @@ export default function SpeedModeLobby() {
   const time = {
     "hard": 3,
     "medium": 5,
-    "easy": 100,
+    "easy": 10,
   }[difficulty]
 
   return (

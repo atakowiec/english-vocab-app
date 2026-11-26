@@ -6,24 +6,26 @@ import 'react-native-reanimated';
 
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { ApolloClient, ApolloProvider, createHttpLink, InMemoryCache } from "@apollo/client";
+import { ApolloClient, InMemoryCache } from "@apollo/client";
+import { ApolloProvider } from "@apollo/client/react";
+import { HttpLink } from "@apollo/client/link/http";
+import { SetContextLink } from "@apollo/client/link/context";
 import { AuthContextProvider } from "@/context/AuthContext";
 import { PreferencesProvider } from "@/context/PreferencesContext";
 import { View } from "react-native";
 import { useThemeColors } from "@/hooks/useThemeColor";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { setContext } from "@apollo/client/link/context";
 
-const httpLink = createHttpLink({
-  uri: 'http://192.168.1.11:3000/graphql',
+const httpLink = new HttpLink({
+  uri: 'http://192.168.0.32:3000/graphql',
 });
 
-const authLink = setContext(async (_, { headers }) => {
+const authLink = new SetContextLink(async (previousContext) => {
   const token = await AsyncStorage.getItem('access_token');
 
   return {
     headers: {
-      ...headers,
+      ...(previousContext.headers ?? {}),
       Authorization: token ? `Bearer ${token}` : '',
     },
   };

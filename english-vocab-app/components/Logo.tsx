@@ -1,6 +1,7 @@
 import { ImageStyle, StyleSheet } from "react-native";
-import logo from "@/assets/images/logo.png";
 import { Image } from "expo-image";
+
+const logo = require("../assets/images/logo.png");
 
 export default function Logo({ styles, width }: { styles?: ImageStyle, width?: number }) {
   const inlineStyles = width ? {

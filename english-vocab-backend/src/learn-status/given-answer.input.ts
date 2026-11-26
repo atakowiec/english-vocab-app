@@ -1,5 +1,4 @@
-import { Field, InputType } from '@nestjs/graphql';
-import { LearnMode } from './learn-mode';
+import { Field, InputType, Int } from '@nestjs/graphql';
 
 @InputType()
 export class GivenAnswerInput {
@@ -7,11 +6,14 @@ export class GivenAnswerInput {
   word_id: number;
 
   @Field()
-  correct: boolean;
+  sessionId: string;
+
+  @Field(() => Int)
+  questionIndex: number;
 
   @Field()
-  date: Date;
+  prompt: string;
 
   @Field()
-  learnMode: LearnMode;
+  answer: string;
 }

@@ -1,4 +1,4 @@
-import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
 import WordEntity from '../words/word.entity';
 import { User } from '../user/user.entity';
 
@@ -8,6 +8,7 @@ import { User } from '../user/user.entity';
  * Contains e.g. a word, a date and the game mode that the user was playing
  */
 @Entity()
+@Index(['user', 'sessionId', 'questionIndex'], { unique: true })
 export default class WordLearnEntry {
   @PrimaryGeneratedColumn()
   id: number;
@@ -28,4 +29,10 @@ export default class WordLearnEntry {
 
   @Column()
   mode: string;
+
+  @Column()
+  sessionId: string;
+
+  @Column()
+  questionIndex: number;
 }

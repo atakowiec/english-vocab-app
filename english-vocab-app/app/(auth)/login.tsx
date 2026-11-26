@@ -6,8 +6,7 @@ import { ThemedText } from "@/components/ThemedText";
 import HeightGap from "@/components/HeightGap";
 import { useState } from "react";
 import { useAuth } from "@/context/AuthContext";
-import { ApolloError } from "@apollo/client";
-import { GraphQLFormattedError } from "@/app";
+import { CombinedGraphQLErrors } from "@apollo/client/errors";
 import { styles } from "@/app/(auth)/register";
 
 export default function LoginScreen() {
@@ -35,9 +34,9 @@ export default function LoginScreen() {
       await auth.signIn(email, password)
       router.replace("/(app)")
     } catch (error) {
-      if (error instanceof ApolloError) {
-        const errors = error.graphQLErrors[0] as GraphQLFormattedError
-        setErrors(errors.extensions?.errors ?? {})
+      if (CombinedGraphQLErrors.is(error)) {
+        const errors = error.errors[0]?.extensions?.errors as Errors | undefined
+        setErrors(errors ?? {})
       } else {
         setErrors({ general: "Unexpected error occurred. Please try again later." })
       }

@@ -2,13 +2,15 @@ import { createContext, ReactNode, useContext, useEffect, useState } from "react
 import { getToken, removeToken, saveToken } from "@/utils/tokenStorage";
 import { useRouter } from "expo-router";
 import {
-  AuthPayload,
+  LoginMutation,
   useLoginMutation,
-  User,
   useRefreshTokenMutation,
   useRegisterMutation
 } from "@/graphql/gql-generated";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+
+type AuthPayload = LoginMutation["login"];
+type User = AuthPayload["user"];
 
 type AuthContextPayload = {
   accessToken: string | null,
