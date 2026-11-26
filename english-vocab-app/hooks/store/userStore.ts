@@ -1,5 +1,7 @@
 import { create } from "zustand";
-import { User } from "@/graphql/gql-generated";
+import { LoginMutation } from "@/graphql/gql-generated";
+
+type User = LoginMutation["login"]["user"];
 
 type UserStore = {
   user: User | null;

@@ -1,10 +1,8 @@
-import { StyleSheet, TextInput,TextInputProps } from "react-native";
+import { StyleSheet, TextInput } from "react-native";
 import { useThemeColors } from "@/hooks/theme/useThemeColor";
-import { Ref } from "react";
+import { ComponentPropsWithRef } from "react";
 
-type ThemedInputProps = TextInputProps & {
-  ref?: Ref<TextInput>
-}
+type ThemedInputProps = ComponentPropsWithRef<typeof TextInput>;
 
 export default function ThemedInput({style, ref, ...rest}: ThemedInputProps) {
   const colors = useThemeColors()

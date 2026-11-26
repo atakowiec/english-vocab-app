@@ -6,10 +6,15 @@ const config: CodegenConfig = {
   documents: ['../english-vocab-app/graphql/**/*.graphql'],
   generates: {
     '../english-vocab-app/graphql/gql-generated.ts': {
-      plugins: ['typescript', 'typescript-operations', 'typescript-react-apollo'],
+      plugins: ['typescript-operations', 'typescript-react-apollo'],
       config: {
         withHooks: true,
         reactApolloVersion: 3,
+        withMutationFn: false,
+        withResultType: false,
+        withMutationOptionsType: false,
+        apolloReactCommonImportFrom: '@apollo/client/react',
+        apolloReactHooksImportFrom: '@apollo/client/react',
       },
     },
   },

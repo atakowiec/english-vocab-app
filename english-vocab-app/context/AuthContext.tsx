@@ -2,15 +2,18 @@ import { createContext, ReactNode, useContext, useEffect, useRef } from "react";
 import { getToken, removeToken, saveToken } from "@/utils/tokenStorage";
 import { useRouter } from "expo-router";
 import {
-  AuthPayload, useGetUserDataLazyQuery,
+  LoginMutation,
+  useGetUserDataLazyQuery,
   useLoginMutation,
-  User,
   useRefreshTokenLazyQuery,
   useRegisterMutation
 } from "@/graphql/gql-generated";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useUserStore } from "@/hooks/store/userStore";
 import { useUserDataStore } from "@/hooks/store/userDataStore";
+
+type AuthPayload = LoginMutation["login"];
+type User = AuthPayload["user"];
 
 type AuthContextPayload = {
   accessToken: string | null,
@@ -27,7 +30,7 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const {user, setUser} = useUserStore()
   const accessToken = useRef<string | null>(null)
-  const [refreshToken] = useRefreshTokenLazyQuery()
+  const [refreshToken] = useRefreshTokenLazyQuery({ fetchPolicy: "network-only" })
   const [register] = useRegisterMutation()
   const [login] = useLoginMutation()
   const userDataStore = useUserDataStore()
@@ -76,7 +79,6 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
         variables: {
           refreshToken: token,
         },
-        fetchPolicy: "network-only",
       })
       const data = refresh.data?.refreshToken
 
@@ -89,7 +91,7 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
       await updateState(data)
       await refreshUserData();
 
-      router.replace('/(app)/tabs')
+      router.replace('/(app)')
     } catch {
       await removeToken()
       router.replace("/(auth)/login")

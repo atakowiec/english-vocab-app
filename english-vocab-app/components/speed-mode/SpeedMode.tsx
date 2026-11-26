@@ -7,12 +7,16 @@ import MainQuestionScreen from "@/components/speed-mode/MainQuestionScreen";
 import CountdownScreen from "@/components/speed-mode/CountdownScreen";
 import DummyQuestionScreen from "@/components/speed-mode/DummyQuestionScreen";
 import { styles } from "@/styles/speed-test"
+import { ThemedText } from "@/components/theme/ThemedText";
+import ThemedButton from "@/components/theme/ThemedButton";
+import { router } from "expo-router";
+import React from "react";
 
 const { height, width } = Dimensions.get("window");
 
 export default function SpeedMode() {
   const [countdown, setCountdown] = useState(5);
-  const { setProgressData, progressData, started, setStage, progressCallback, answerTime } = useSpeedModeData()
+  const { setProgressData, progressData, started, setStage, progressCallback, answerTime, currentWord, sessionComplete, score } = useSpeedModeData()
 
   useEffect(() => {
     if (countdown === 0) {
@@ -42,6 +46,14 @@ export default function SpeedMode() {
 
   return (
     <ThemedView style={{ flex: 1 }}>
+      {sessionComplete ? <ThemedView style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 18 }}>
+        <ThemedText type="title">Session complete</ThemedText>
+        <ThemedText type="subtitle">{score.correct} / {score.total} correct</ThemedText>
+        <ThemedButton onPress={() => router.replace("/(app)")}>Back to home</ThemedButton>
+      </ThemedView> : !currentWord ? <ThemedView style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}>
+        <ThemedText type="subtitle">Loading questions…</ThemedText>
+        <ThemedButton type="secondary" onPress={() => router.back()}>Go back</ThemedButton>
+      </ThemedView> : <>
       <RectProgressBar targetProgress={progressData.target}
                        width={width - 20}
                        height={height - 50}
@@ -52,6 +64,7 @@ export default function SpeedMode() {
       {started && <MainQuestionScreen/>}
       {started && <DummyQuestionScreen/>}
       {!started && <CountdownScreen count={countdown} skipCountdown={skipCountdown}/>}
+      </>}
     </ThemedView>
   );
 }

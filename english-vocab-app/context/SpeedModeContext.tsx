@@ -1,5 +1,9 @@
-import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { usePreferences } from "@/context/PreferencesContext";
+import {createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState} from "react";
+import {AppState} from "react-native";
+import {usePreferences} from "@/context/PreferencesContext";
+import {useUserDataStore} from "@/hooks/store/userDataStore";
+import ReportModal from "@/components/speed-mode/ReportModal";
+import Toast from "react-native-toast-message";
 import {
   GetNextWordsQuery,
   GivenAnswerInput,
@@ -7,9 +11,6 @@ import {
   useReportWordMutation,
   useSaveAnswersMutation
 } from "@/graphql/gql-generated";
-import { useUserDataStore } from "@/hooks/store/userDataStore";
-import ReportModal from "@/components/speed-mode/ReportModal";
-import Toast from "react-native-toast-message";
 
 type GameStage = "counting" | "answering" | "show_answer" | "explaination_fade_in" | "swipe_next"
 type ProgressData = { target: number, duration: number, stopped?: boolean }
@@ -32,30 +33,89 @@ type SpeedModeContextData = {
   nextWord: WordType | undefined;
   progressCallback: () => void;
   onAnswerClick: (answer: string) => void;
+  sessionComplete: boolean;
+  score: { correct: number; total: number };
   showReportModal: () => void;
 }
 
+const SESSION_LENGTH = 10;
+
 const SpeedModeContext = createContext<SpeedModeContextData | null>(null)
 
-export const SpeedModeProvider = ({ children }: { children: ReactNode }) => {
-  const { getPreference } = usePreferences()
+export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
+  const {getPreference} = usePreferences()
   const difficulty = getPreference("speed-test-difficulty", "medium");
   const [stage, setStage] = useState<GameStage>("counting")
-  const [progressData, setProgressData] = useState<ProgressData>({ target: 0, duration: 5000 })
+  const [progressData, setProgressData] = useState<ProgressData>({target: 0, duration: 5000})
   const savedAnswersRef = useRef<GivenAnswerInput[]>([])
+  const recordedWordIdsRef = useRef(new Set<number>())
+  const inFlightRef = useRef<Promise<void> | null>(null)
+  const [score, setScore] = useState({correct: 0, total: 0})
+  const scoreRef = useRef({correct: 0, total: 0})
+  const sessionIdRef = useRef(`${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const [sessionComplete, setSessionComplete] = useState(false)
+  const userData = useUserDataStore()
+  const [reportWord] = useReportWordMutation()
+  const [reportVisible, setReportVisible] = useState(false)
 
   const [wordsQueue, setWordsQueue] = useState<WordType[]>([])
   const [fetchWordsQuery] = useGetNextWordsLazyQuery({
     fetchPolicy: "network-only",
-    variables: {
-      mode: "SPEED_MODE",
-    }
   })
-  const [saveAnswers] = useSaveAnswersMutation({ fetchPolicy: "network-only" })
-  const userData = useUserDataStore()
+  const [saveAnswers] = useSaveAnswersMutation({fetchPolicy: "network-only"})
 
-  const [reportWord] = useReportWordMutation()
-  const [reportVisible, setReportVisible] = useState(false)
+  const sendAnswers = useCallback(async () => {
+    if (inFlightRef.current) await inFlightRef.current;
+    const batch = savedAnswersRef.current.splice(0);
+    if (!batch.length) return;
+    const request = saveAnswers({variables: {input: batch}}).then(result => {
+      if (result.error) throw result.error;
+    }).catch(error => {
+      savedAnswersRef.current.unshift(...batch);
+      console.error("Could not save Speed Test answers; they will be retried:", error);
+    }).finally(() => {
+      inFlightRef.current = null;
+    });
+    inFlightRef.current = request;
+    await request;
+  }, [saveAnswers]);
+
+  const finishSession = useCallback(() => {
+    setSessionComplete(true);
+    setStage("counting");
+    void sendAnswers();
+  }, [sendAnswers]);
+
+  const recordAnswer = useCallback((word: WordType, correct: boolean, answer: string) => {
+    if (recordedWordIdsRef.current.has(word.word.id)) return;
+    recordedWordIdsRef.current.add(word.word.id);
+    savedAnswersRef.current.push({
+      word_id: word.word.id,
+      sessionId: sessionIdRef.current,
+      questionIndex: scoreRef.current.total,
+      prompt: word.wordText,
+      answer
+    });
+    scoreRef.current = {total: scoreRef.current.total + 1, correct: scoreRef.current.correct + (correct ? 1 : 0)};
+    setScore(scoreRef.current);
+    userData.set({
+      speedModeProgress: {
+        ...userData.speedModeProgress,
+        streak: correct ? userData.speedModeProgress.streak + 1 : 0,
+      },
+    });
+    if (savedAnswersRef.current.length >= 5 || scoreRef.current.total >= SESSION_LENGTH) void sendAnswers();
+  }, [sendAnswers, userData]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", state => {
+      if (state !== "active") void sendAnswers();
+    });
+    return () => {
+      sub.remove();
+      void sendAnswers();
+    };
+  }, [sendAnswers]);
 
   const answerTime = {
     "hard": 3,
@@ -64,35 +124,31 @@ export const SpeedModeProvider = ({ children }: { children: ReactNode }) => {
   }[difficulty]
 
   const onProgressEnd = useCallback(() => {
+    if (sessionComplete) return;
     if (stage === "answering") {
+      const word = wordsQueue[0];
+      if (word && !word.selectedAnswer) recordAnswer(word, false, "");
       setStage("show_answer")
-      setProgressData({ target: 0.0001, duration: 50 })
-
-      // if the user didn't answer, save as incorrect
-      if (savedAnswersRef.current.at(-1)?.word_id !== wordsQueue[0].word.id) {
-        savedAnswersRef.current.push({
-          word_id: wordsQueue[0].word.id,
-          correct: false,
-          date: new Date(),
-          learnMode: "SPEED_MODE"
-        })
-        updateStreak()
-      }
+      setProgressData({target: 0.0001, duration: 50})
     }
     if (stage === "show_answer") {
       setStage("explaination_fade_in")
-      setProgressData({ target: 1, duration: 3000 })
+      setProgressData({target: 1, duration: 3000})
     }
     if (stage === "explaination_fade_in") {
+      if (scoreRef.current.total >= SESSION_LENGTH) {
+        finishSession();
+        return;
+      }
       setStage("swipe_next")
       nextWord()
-      setProgressData({ target: 0.9999, duration: 500 })
+      setProgressData({target: 0.9999, duration: 500})
     }
     if (stage === "swipe_next") {
       setStage("answering")
-      setProgressData({ target: 0, duration: answerTime * 1000 })
+      setProgressData({target: 0, duration: answerTime * 1000})
     }
-  }, [stage, answerTime])
+  }, [stage, answerTime, wordsQueue, sessionComplete, recordAnswer, finishSession])
 
   useEffect(() => {
     fetchNextWords()
@@ -103,7 +159,7 @@ export const SpeedModeProvider = ({ children }: { children: ReactNode }) => {
   }, [])
 
   const fetchNextWords = () => {
-    fetchWordsQuery()
+    fetchWordsQuery({variables: {mode: "SPEED_MODE"}})
       .then(result => {
         if (!result.data?.getNextWords) {
           throw new Error(`No words found ${result.error}`);
@@ -115,7 +171,7 @@ export const SpeedModeProvider = ({ children }: { children: ReactNode }) => {
             ...word,
             wordText: isEnMode ? word.word.word_en : word.word.word_pl,
             correctAnswer: isEnMode ? word.word.word_pl : word.word.word_en,
-            answers: (isEnMode ? [word.word.word_pl, ...word.similarPlWords] : [word.word.word_en, ...word.similarEnWords]).sort(() => Math.random() - 0.5),
+            answers: [...new Set(isEnMode ? [word.word.word_pl, ...word.similarPlWords] : [word.word.word_en, ...word.similarEnWords])].sort(() => Math.random() - 0.5),
           } as WordType
         }).sort(() => Math.random() - 0.5)
 
@@ -136,101 +192,45 @@ export const SpeedModeProvider = ({ children }: { children: ReactNode }) => {
   }
 
   const onAnswerClick = (answer: string) => {
-    if (stage !== "answering" || wordsQueue[0].selectedAnswer) {
+    if (stage !== "answering" || !wordsQueue[0] || wordsQueue[0].selectedAnswer) {
       return
     }
 
-    setProgressData({ target: 0.0001, duration: 500 })
+    setProgressData({target: 0.0001, duration: 500})
+    const word = wordsQueue[0];
+    if (!word) return;
+    const answeredWord = {...word, selectedAnswer: answer};
+    recordAnswer(answeredWord, answer === word.correctAnswer, answer);
     setWordsQueue(prev => {
       const newWords = [...prev]
-      const word = { ...newWords[0] }
-      if (word) {
-        word.selectedAnswer = answer
-      }
-      newWords[0] = word
-
-      savedAnswersRef.current.push({
-        word_id: word.word.id,
-        correct: word.selectedAnswer === word.correctAnswer,
-        date: new Date(),
-        learnMode: "SPEED_MODE"
-      })
-
-      updateStreak()
+      newWords[0] = answeredWord
 
       return newWords
     })
 
-    if (savedAnswersRef.current.length < 10) {
-      return
-    }
-    sendAnswers()
   }
 
-  const updateStreak = () => {
-    setTimeout(() => {
-      const correct = savedAnswersRef.current.at(-1)?.correct
-
-      userData.set({
-        speedModeProgress: {
-          ...userData.speedModeProgress,
-          streak: correct ? userData.speedModeProgress.streak + 1 : 0
-        }
-      })
-    })
-  }
-
-  const sendAnswers = async () => {
-    const input = savedAnswersRef.current;
-    savedAnswersRef.current = [];
-
-    await saveAnswers({
-      variables: {
-        input
-      }
-    })
-  }
-
-  function showReportModal() {
+  const showReportModal = () => {
     setReportVisible(true)
-    setProgressData(prevState => ({
-      ...prevState,
-      stopped: true
-    }))
+    setProgressData((current) => ({...current, stopped: true}))
   }
 
-  function onReportModalClose() {
+  const onReportModalClose = () => {
     setReportVisible(false)
     setStage("swipe_next")
     nextWord()
-    setProgressData({ target: 0.9999, duration: 500 })
+    setProgressData({target: 0.9999, duration: 500})
   }
 
-  async function onReportModalSubmit(reason: string) {
+  const onReportModalSubmit = async (reason: string) => {
     const word = wordsQueue[0]
-
     if (!word?.word?.id) {
-      return Toast.show({
-        type: "error",
-        text1: "Error",
-        text2: "No word to report",
-        visibilityTime: 2000,
-      })
+      Toast.show({type: "error", text1: "Error", text2: "No word to report", visibilityTime: 2000})
+      return
     }
 
-    await reportWord({
-      variables: {
-        wordId: word.word.id,
-        reason
-      }
-    })
-
-    Toast.show({
-      type: "info",
-      text1: "Report submitted successfully",
-      text2: "Thank you for your feedback!",
-      visibilityTime: 2000,
-    })
+    await reportWord({variables: {wordId: word.word.id, reason}})
+    Toast.show({type: "info", text1: "Report submitted successfully", text2: "Thank you for your feedback!", visibilityTime: 2000})
   }
 
   return (
@@ -245,12 +245,16 @@ export const SpeedModeProvider = ({ children }: { children: ReactNode }) => {
       nextWord: wordsQueue[1],
       progressCallback: onProgressEnd,
       onAnswerClick,
-      showReportModal
+      sessionComplete,
+      score,
+      showReportModal,
     }}>
-      <ReportModal isVisible={reportVisible}
-                   onClose={onReportModalClose}
-                   onSubmit={onReportModalSubmit}
-                   setVisible={setReportVisible}/>
+      <ReportModal
+        isVisible={reportVisible}
+        onClose={onReportModalClose}
+        onSubmit={onReportModalSubmit}
+        setVisible={setReportVisible}
+      />
       {children}
     </SpeedModeContext.Provider>
   )

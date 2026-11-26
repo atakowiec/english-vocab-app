@@ -1,7 +1,7 @@
 import { ReactNode } from "react";
 import { ThemedView } from "@/components/theme/ThemedView";
 import { ScrollView, StyleSheet, View } from "react-native";
-import { ScrollViewProps } from "react-native/Libraries/Components/ScrollView/ScrollView";
+import { ScrollViewProps } from "react-native";
 
 type Props = {
   children: ReactNode;

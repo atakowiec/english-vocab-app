@@ -5,7 +5,8 @@ import 'react-native-reanimated';
 
 import { useColorScheme } from '@/hooks/theme/useColorScheme';
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { ApolloClient, ApolloProvider } from "@apollo/client";
+import { ApolloClient } from "@apollo/client";
+import { ApolloProvider } from "@apollo/client/react";
 import { AuthContextProvider } from "@/context/AuthContext";
 import { View } from "react-native";
 import { useThemeColors } from "@/hooks/theme/useThemeColor";
@@ -17,7 +18,7 @@ import createApolloClient from "@/utils/createApolloClient";
 
 export default function RootLayout() {
   const colorScheme = useColorScheme()
-  const [client, setClient] = useState<ApolloClient<any> | null>(null)
+  const [client, setClient] = useState<ApolloClient | null>(null)
   const colors = useThemeColors()
 
   useEffect(() => {

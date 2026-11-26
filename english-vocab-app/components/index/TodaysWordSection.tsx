@@ -12,7 +12,7 @@ export default function TodaysWordSection() {
   const [collapsed, setCollapsed] = useState(true);
   const animation = useRef(new Animated.Value(0)).current;
   const [word, setWord] = useState<WordType | null>(null)
-  const [fetchWordOfTheDay] = useWordOfTheDayLazyQuery()
+  const [fetchWordOfTheDay] = useWordOfTheDayLazyQuery({ fetchPolicy: "network-only" })
 
   useEffect(() => {
     (async () => {
@@ -34,7 +34,7 @@ export default function TodaysWordSection() {
       return JSON.parse(storedData);
     }
 
-    const response = await fetchWordOfTheDay({ fetchPolicy: "network-only" });
+    const response = await fetchWordOfTheDay();
     let newWord = response.data?.wordOfTheDay;
 
     if (!newWord) throw new Error("No word of the day found")

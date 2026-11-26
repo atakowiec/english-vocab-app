@@ -96,9 +96,13 @@ input LoginInput {
 
 input GivenAnswerInput {
   word_id: Float!
-  correct: Boolean!
-  date: DateTime!
-  learnMode: String!
+  correct: Boolean
+  date: DateTime
+  learnMode: String
+  sessionId: String
+  questionIndex: Int
+  prompt: String
+  answer: String
 }
 
 """
