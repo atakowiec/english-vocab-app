@@ -10,10 +10,9 @@ import { JwtStrategy } from './jwt.strategy';
 @Module({
   imports: [
     TypeOrmModule.forFeature([User]),
-    JwtModule.register({
-      secret: 'SUPER_SECRET_KEY',
-      signOptions: { expiresIn: '24h' },
-    }),
+    // No default secret on purpose: AuthService and JwtStrategy pass the access/refresh
+    // secret explicitly, so a token can never be signed or verified with the wrong one.
+    JwtModule.register({}),
     UserModule,
   ],
   providers: [AuthService, AuthResolver, JwtStrategy],

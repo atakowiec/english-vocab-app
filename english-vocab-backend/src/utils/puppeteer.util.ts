@@ -2,14 +2,21 @@ import puppeteer, { Browser, Page } from 'puppeteer';
 
 let page: Page | null = null;
 let browser: Browser | null = null;
+/** Shared while the browser is starting, so concurrent first calls don't launch two browsers. */
+let starting: Promise<Page> | null = null;
 
 export async function getPage() {
-  if (!page) {
-    browser = await puppeteer.launch({ headless: true });
-    page = await browser.newPage();
-  }
+  if (page) return page;
 
-  return page;
+  starting ??= (async () => {
+    browser ??= await puppeteer.launch({ headless: true });
+    page = await browser.newPage();
+    return page;
+  })().finally(() => {
+    starting = null;
+  });
+
+  return starting;
 }
 
 export async function openPage(url: string) {
@@ -27,12 +34,13 @@ export async function closePage() {
 }
 
 export async function closeBrowser() {
+  // Close the page before the browser; closing a page of an already closed browser throws.
+  await closePage();
+
   if (browser) {
     await browser.close();
     browser = null;
   }
-
-  await closePage();
 }
 
 export function evaluate(): FetchResponse {

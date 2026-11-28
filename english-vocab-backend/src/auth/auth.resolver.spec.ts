@@ -1,6 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthResolver } from './auth.resolver';
 import { AuthService } from './auth.service';
+import { GqlThrottlerGuard } from './gql-throttler.guard';
+
+// @nestjs/config is ESM-only; Jest can only require() it on Node >= 24.9, so stub it here.
+jest.mock('@nestjs/config', () => ({ ConfigService: class ConfigService {} }));
 
 describe('AuthResolver', () => {
   let resolver: AuthResolver;
@@ -20,7 +24,10 @@ describe('AuthResolver', () => {
         AuthResolver,
         { provide: AuthService, useValue: authService },
       ],
-    }).compile();
+    })
+      .overrideGuard(GqlThrottlerGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     resolver = module.get<AuthResolver>(AuthResolver);
   });
@@ -41,6 +48,16 @@ describe('AuthResolver', () => {
 
     expect(res).toBe(true);
     expect((authService.register as any as jest.Mock)).toHaveBeenCalledWith(input);
+  });
+
+  it('register should not write the password to the console', async () => {
+    const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    (authService.register as any as jest.Mock).mockResolvedValue(true);
+
+    await resolver.register({ email: 'a@b.c', name: 'n', password: 'super-secret' } as any);
+
+    expect(consoleSpy.mock.calls.flat().join(' ')).not.toContain('super-secret');
+    consoleSpy.mockRestore();
   });
 
   it('login should validate user then login and return payload', async () => {

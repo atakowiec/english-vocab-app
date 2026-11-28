@@ -4,6 +4,7 @@ import { useThemeColors } from "@/hooks/theme/useThemeColor";
 import { styles } from "@/styles/speed-test";
 import { useSpeedModeData } from "@/context/SpeedModeContext";
 import { useEffect, useRef, useState } from "react";
+import { normalizeAnswer } from "@/constants/speedMode";
 
 type LayoutData = { height: number, y: number }
 
@@ -22,7 +23,7 @@ export default function Answer({ answer, parentLayoutData: parent }: Props) {
   const showAnswers = stage === "show_answer" || stage === "explaination_fade_in";
   const selected = answer === currentWord?.selectedAnswer;
   const anySelected = !!currentWord?.selectedAnswer;
-  const valid = answer === currentWord?.correctAnswer;
+  const valid = !!currentWord && normalizeAnswer(answer) === normalizeAnswer(currentWord.correctAnswer);
 
   const backgroundColor =
     !showAnswers && !anySelected || (!selected && !valid)

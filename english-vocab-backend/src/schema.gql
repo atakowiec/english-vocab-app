@@ -96,16 +96,8 @@ input LoginInput {
 
 input GivenAnswerInput {
   word_id: Float!
-  correct: Boolean
-  date: DateTime
-  learnMode: String
-  sessionId: String
-  questionIndex: Int
-  prompt: String
-  answer: String
+  sessionId: String!
+  questionIndex: Int!
+  prompt: String!
+  answer: String!
 }
-
-"""
-A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
-"""
-scalar DateTime

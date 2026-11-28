@@ -1,28 +1,30 @@
-import { Field, GraphQLISODateTime, InputType, Int } from '@nestjs/graphql';
+import { Field, InputType, Int } from '@nestjs/graphql';
 
+/**
+ * A single answer given by the user during a session. Correctness is always
+ * decided by the server from `prompt` and `answer`, never trusted from the client.
+ */
 @InputType()
 export class GivenAnswerInput {
   @Field()
   word_id: number;
 
-  @Field({ nullable: true })
-  correct?: boolean;
+  @Field()
+  sessionId: string;
 
-  @Field(() => GraphQLISODateTime, { nullable: true })
-  date?: Date;
+  @Field(() => Int)
+  questionIndex: number;
 
-  @Field({ nullable: true })
-  learnMode?: LearnMode;
+  @Field()
+  prompt: string;
 
-  @Field({ nullable: true })
-  sessionId?: string;
-
-  @Field(() => Int, { nullable: true })
-  questionIndex?: number;
-
-  @Field({ nullable: true })
-  prompt?: string;
-
-  @Field({ nullable: true })
-  answer?: string;
+  @Field()
+  answer: string;
 }
+
+/** An answer after server-side scoring; this is what the `words.learned` event carries. */
+export type ScoredAnswer = GivenAnswerInput & {
+  correct: boolean;
+  date: Date;
+  learnMode: LearnMode;
+};

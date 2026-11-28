@@ -7,24 +7,23 @@ import { DifficultySelector } from "@/components/speed-mode/DifficultySelector";
 import { useThemeColors } from "@/hooks/theme/useThemeColor";
 import ThemedButton from "@/components/theme/ThemedButton";
 import FontAwesome from "@expo/vector-icons/FontAwesome";
-import { useState } from "react";
 import { usePreferences } from "@/context/PreferencesContext";
 import { router } from "expo-router";
 import { useUserDataStore } from "@/hooks/store/userDataStore";
+import { ANSWER_TIME, Difficulty, DIFFICULTY_PREFERENCE_KEY, toDifficulty } from "@/constants/speedMode";
 
-export type Difficulty = "easy" | "medium" | "hard";
+export type { Difficulty } from "@/constants/speedMode";
 
 export default function SpeedModeLobby() {
   const colors = useThemeColors();
   const userData = useUserDataStore()
-  const { getPreference } = usePreferences();
-  const [difficulty, setDifficulty] = useState<Difficulty>(getPreference("speed-test-difficulty", "medium"))
+  const { getPreference, setPreference } = usePreferences();
+  // Read the preference on every render instead of copying it into state once: preferences load
+  // asynchronously, so a copy taken on the first render would always be the default.
+  const difficulty = toDifficulty(getPreference(DIFFICULTY_PREFERENCE_KEY))
+  const setDifficulty = (value: Difficulty) => setPreference(DIFFICULTY_PREFERENCE_KEY, value)
 
-  const time = {
-    "hard": 3,
-    "medium": 5,
-    "easy": 10,
-  }[difficulty]
+  const time = ANSWER_TIME[difficulty]
 
   return (
     <ThemedView style={{ flex: 1, padding: 10 }}>

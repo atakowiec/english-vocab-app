@@ -25,7 +25,9 @@ export default function TodaysWordSection() {
   }, []);
 
   async function getWordOfTheDay(): Promise<WordType> {
-    const todayDate = new Date().toISOString().split('T')[0];
+    // Local calendar date (toISOString() is UTC, which in Poland changes day at 1-2 AM, not midnight).
+    const now = new Date();
+    const todayDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
     const storedData = await AsyncStorage.getItem('word-of-the-day');
     const storedDate = await AsyncStorage.getItem('word-of-the-day-date');

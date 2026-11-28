@@ -6,8 +6,9 @@ import { ThemedText } from "@/components/theme/ThemedText";
 import HeightGap from "@/components/HeightGap";
 import { useState } from "react";
 import { useAuth } from "@/context/AuthContext";
-import { CombinedGraphQLErrors } from "@apollo/client/errors";
 import { styles } from "@/app/(auth)/register";
+import { HOME_ROUTE } from "@/constants/routes";
+import { toFormErrors } from "@/utils/formErrors";
 
 export default function LoginScreen() {
   const [email, setEmail] = useState("");
@@ -31,15 +32,14 @@ export default function LoginScreen() {
     }
 
     try {
-      await auth.signIn(email, password)
-      router.replace("/(app)")
-    } catch (error) {
-      if (CombinedGraphQLErrors.is(error)) {
-        const errors = error.errors[0]?.extensions?.errors as Errors | undefined
-        setErrors(errors ?? {})
-      } else {
+      const session = await auth.signIn(email, password)
+      if (!session) {
         setErrors({ general: "Unexpected error occurred. Please try again later." })
+        return
       }
+      router.replace(HOME_ROUTE)
+    } catch (error) {
+      setErrors(toFormErrors<Errors>(error))
       return
     }
   }
@@ -62,7 +62,7 @@ export default function LoginScreen() {
         <ThemedInput placeholder="Password"
                      secureTextEntry
                      autoCapitalize="none"
-                     style={[styles.input, errors.name && styles.errorInput]}
+                     style={[styles.input, errors.password && styles.errorInput]}
                      value={password}
                      onChangeText={setPassword}/>
         <ThemedText style={[styles.error, { display: errors.password ? "flex" : "none" }]}>

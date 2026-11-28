@@ -10,4 +10,8 @@ export default class WordStatus {
 
   @Column()
   fetched: boolean;
+
+  /** The page could not be scraped; the word is skipped (reset fetched/failed to retry it). */
+  @Column({ default: false })
+  failed: boolean;
 }

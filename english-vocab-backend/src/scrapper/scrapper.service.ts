@@ -10,10 +10,30 @@ import { lemmatize, LemmatizerType } from '../utils/lemmatizer.util';
 import { ConfigService } from '@nestjs/config';
 import { RelatedWordsResponse } from '../types/wordnik';
 
+/**
+ * Words collected from Cambridge links may already be percent-encoded; decode first so
+ * they are not double-encoded, then encode so a word can never change the URL path or query.
+ */
+function toUrlPathSegment(word: string): string {
+  try {
+    return encodeURIComponent(decodeURIComponent(word));
+  } catch {
+    return encodeURIComponent(word);
+  }
+}
+
+const CAMBRIDGE_PREFIX = '/dictionary/english-polish/';
+/** How many already-fetched or broken words one fetchNextWord() call may skip before giving up. */
+const MAX_SKIPPED_WORDS = 50;
+
+export class ScrapeFailedError extends Error {}
+
 @Injectable()
 export class ScrapperService {
   private readonly logger = new Logger(ScrapperService.name);
   readonly otherFormsCache = new Map<string, string[]>();
+  /** All scrapes share one browser page, so they must run one after another. */
+  private scrapeQueue: Promise<unknown> = Promise.resolve();
 
   constructor(
     @InjectRepository(WordStatus)
@@ -24,15 +44,16 @@ export class ScrapperService {
     // empty
   }
 
-  async updateWordStatus(word: string, fetched: boolean) {
+  async updateWordStatus(word: string, fetched: boolean, failed = false) {
     const wordStatus = await this.wordStatusRepository.findOne({
       where: { word },
     });
 
     if (!wordStatus) {
-      await this.wordStatusRepository.save({ word, fetched });
+      await this.wordStatusRepository.save({ word, fetched, failed });
     } else {
       wordStatus.fetched = fetched;
+      wordStatus.failed = failed;
       await this.wordStatusRepository.save(wordStatus);
     }
   }
@@ -73,29 +94,54 @@ export class ScrapperService {
     await this.wordStatusRepository.save(words.map((word) => ({ word, fetched: false })));
   }
 
+  /**
+   * Scrapes the next unfetched word. Words that were already fetched under another form, or whose
+   * page cannot be scraped, are skipped (a broken word is marked as failed so it can't block the
+   * queue). Returns null when there is nothing left to fetch.
+   */
   async fetchNextWord(): Promise<WordEntity[] | null> {
-    let wordText = await this.getNextWord();
-    this.logger.log(`Fetching next word: ${wordText}`);
+    for (let skipped = 0; skipped < MAX_SKIPPED_WORDS; skipped++) {
+      const wordText = await this.getNextWord();
+      this.logger.log(`Fetching next word: ${wordText}`);
+      if (!wordText) return null;
 
-    if (!wordText) return null;
+      let fetchResponse: Awaited<ReturnType<ScrapperService['scrapeWord']>>;
+      try {
+        fetchResponse = await this.scrapeWord(wordText);
+      } catch (error) {
+        this.logger.warn(`Could not scrape "${wordText}", marking it as failed: ${(error as Error).message}`);
+        await this.updateWordStatus(wordText, true, true);
+        continue;
+      }
 
-    const fetchResponse = await this.scrapeWord(wordText);
-    await this.saveWords(fetchResponse.toFetch);
+      await this.saveWords(fetchResponse.toFetch);
 
-    if (await this.isFetched(fetchResponse.urlWord)) {
-      this.logger.debug(`URL word already fetched: ${fetchResponse.urlWord}`);
-      await this.updateWordStatus(wordText, true);
-      return this.fetchNextWord();
+      if (await this.isFetched(fetchResponse.urlWord)) {
+        this.logger.debug(`URL word already fetched: ${fetchResponse.urlWord}`);
+        await this.updateWordStatus(wordText, true);
+        continue;
+      }
+
+      return await this.saveScrapedWords(wordText, fetchResponse);
     }
 
+    this.logger.warn(`Skipped ${MAX_SKIPPED_WORDS} words in a row without saving anything`);
+    return [];
+  }
+
+  private async saveScrapedWords(
+    requestedWord: string,
+    fetchResponse: Awaited<ReturnType<ScrapperService['scrapeWord']>>,
+  ): Promise<WordEntity[]> {
     const toUpdateStatus: Set<string> = new Set();
     const saved: WordEntity[] = [];
     const infos: string[] = [];
 
-    toUpdateStatus.add(wordText.toLowerCase());
+    toUpdateStatus.add(requestedWord.toLowerCase());
     toUpdateStatus.add(fetchResponse.urlWord.toLowerCase());
 
-    wordText = fetchResponse.urlWord; // when we search for another form of a word (e.g., worked) and cambridge redirects us to the base word, we need to use the base word
+    // when we search for another form of a word (e.g., worked) and cambridge redirects us to the base word, we need to use the base word
+    const wordText = fetchResponse.urlWord;
 
     for (const word of fetchResponse.words) {
       if (!word.translation) continue;
@@ -104,10 +150,10 @@ export class ScrapperService {
         toUpdateStatus.add(otherWord.toLowerCase());
       }
 
-      let base_word = wordText;
+      let baseWord = wordText;
       // check if the lemmatized word is already in the database - and check its status
       if (word.type && ['noun', 'verb', 'adjective'].includes(word.type)) {
-        base_word = lemmatize(base_word, word.type as LemmatizerType);
+        baseWord = lemmatize(baseWord, word.type as LemmatizerType);
 
         const lemma = lemmatize(word.word ?? wordText, word.type as LemmatizerType);
         infos.push(`lemma: ${lemma} for word: ${word.word ?? wordText}`);
@@ -126,7 +172,7 @@ export class ScrapperService {
           definition_en: word.definition,
           word_en: word.word ?? wordText,
           word_pl: word.translation,
-          base_word_en: wordText,
+          base_word_en: baseWord,
           tags: word.tags,
           examples: word.examples,
           other_forms: word.otherForms,
@@ -147,10 +193,22 @@ export class ScrapperService {
   }
 
   async scrapeWord(word: string) {
-    const page = await openPage(`https://dictionary.cambridge.org/dictionary/english-polish/${word}`);
-    const response: FetchResponse = await page.evaluate(evaluate);
+    // Chain onto the previous scrape so two calls never drive the shared page at the same time.
+    const run = this.scrapeQueue.then(() => this.scrapeWordNow(word));
+    this.scrapeQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async scrapeWordNow(word: string) {
+    const page = await openPage(`https://dictionary.cambridge.org${CAMBRIDGE_PREFIX}${toUrlPathSegment(word)}`);
     const url = page.url();
-    const urlWord = url.split('/dictionary/english-polish/')[1].split('?')[0];
+    const urlWord = url.includes(CAMBRIDGE_PREFIX) ? url.split(CAMBRIDGE_PREFIX)[1].split(/[?#]/)[0] : '';
+    if (!urlWord) {
+      // Cambridge redirects unknown words to a search / spell-check page.
+      throw new ScrapeFailedError(`No English-Polish entry (ended up on ${url})`);
+    }
+
+    const response: FetchResponse = await page.evaluate(evaluate);
 
     return {
       urlWord,
@@ -179,7 +237,7 @@ export class ScrapperService {
     const API_KEY = this.configService.get('WORDNIK_API_KEY');
 
     const response = await fetch(
-      `https://api.wordnik.com/v4/word.json/${word}/relatedWords?api_key=${API_KEY}&relationshipTypes=verb-form`,
+      `https://api.wordnik.com/v4/word.json/${encodeURIComponent(word)}/relatedWords?api_key=${encodeURIComponent(API_KEY ?? '')}&relationshipTypes=verb-form`,
     );
     if (response.status != 200) {
       this.logger.warn(`Error fetching other forms for word: ${word} - status ${response.status}`);

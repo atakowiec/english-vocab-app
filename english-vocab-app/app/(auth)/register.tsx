@@ -7,6 +7,8 @@ import HeightGap from "@/components/HeightGap";
 import { useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { CombinedGraphQLErrors } from "@apollo/client/errors";
+import { HOME_ROUTE, LOGIN_ROUTE } from "@/constants/routes";
+import { toFormErrors } from "@/utils/formErrors";
 
 export default function RegisterScreen() {
   const [errors, setErrors] = useState<Errors>({})
@@ -50,21 +52,21 @@ export default function RegisterScreen() {
         setErrors({ general: "Unexpected error occurred. Please try again later." })
         return;
       }
-
-      await auth.signIn(email, password)
     } catch (error) {
-      if (CombinedGraphQLErrors.is(error)) {
-        const errors = error.errors[0]?.extensions?.errors as Errors | undefined
-        setErrors(errors ?? {})
-      } else {
-        console.log(error)
-        setErrors({ general: "Unexpected error occurred. Please try again later." })
-      }
+      if (!CombinedGraphQLErrors.is(error)) console.log(error)
+      setErrors(toFormErrors<Errors>(error))
       return
     }
 
-    // here the user is signed up and logged in
-    router.replace("/(app)/tabs/index")
+    // The account exists now. If logging in fails, send the user to the login screen
+    // instead of showing a form error (submitting again would say "Email already exists").
+    try {
+      const session = await auth.signIn(email, password)
+      router.replace(session ? HOME_ROUTE : LOGIN_ROUTE)
+    } catch (error) {
+      console.error("Registered, but automatic login failed:", error)
+      router.replace(LOGIN_ROUTE)
+    }
   }
 
   return (

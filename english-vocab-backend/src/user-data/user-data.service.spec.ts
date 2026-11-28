@@ -33,6 +33,7 @@ describe('UserDataService', () => {
     const userRepoMock: Partial<jest.Mocked<Repository<User>>> = {
       findOne: jest.fn(),
       save: jest.fn(),
+      increment: jest.fn(),
     };
 
     const entryRepoMock: Partial<jest.Mocked<Repository<WordLearnEntry>>> = {
@@ -68,15 +69,19 @@ describe('UserDataService', () => {
     expect(res.currentExp).toBe(5);
   });
 
-  it('giveExpToUser should load, modify and save user', async () => {
+  it('giveExpToUser should atomically increment exp', async () => {
     const user: User = { id: 1, exp: 7 } as any;
-    (userRepo.findOne as jest.Mock).mockResolvedValue({ ...user });
-    (userRepo.save as jest.Mock).mockResolvedValue({ ...user, exp: 9 });
 
     await service.giveExpToUser(user, 2);
 
-    expect(userRepo.findOne).toHaveBeenCalledWith({ where: { id: user.id } });
-    expect(userRepo.save).toHaveBeenCalledWith(expect.objectContaining({ exp: 9 }));
+    expect(userRepo.increment).toHaveBeenCalledWith({ id: 1 }, 'exp', 2);
+    expect(userRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('giveExpToUser should skip the database when there is nothing to add', async () => {
+    await service.giveExpToUser({ id: 1 } as any, 0);
+
+    expect(userRepo.increment).not.toHaveBeenCalled();
   });
 
   it('handleWordLearnedEvent should count only correct answers and give exp', async () => {

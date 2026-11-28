@@ -23,6 +23,6 @@ export class User {
   @OneToMany(() => WordLearnEntry, (status) => status.user)
   wordLearnEntries: WordLearnEntry[];
 
-  @Column()
+  @Column({ default: 0 })
   exp: number;
 }

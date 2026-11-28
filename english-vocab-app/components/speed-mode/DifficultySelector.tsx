@@ -1,8 +1,7 @@
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import { ThemedText } from "@/components/theme/ThemedText";
 import { useThemeColors } from "@/hooks/theme/useThemeColor";
-import { Difficulty } from "@/app/(app)/modes/speed-mode-lobby";
-import { usePreferences } from "@/context/PreferencesContext";
+import { Difficulty } from "@/constants/speedMode";
 
 type Props = {
   difficulty: Difficulty;
@@ -11,7 +10,6 @@ type Props = {
 
 export const DifficultySelector = ({ difficulty, setDifficulty }: Props) => {
   const colors = useThemeColors();
-  const { setPreference } = usePreferences();
 
   const difficultyButtons: { name: Difficulty, description: string }[] = [
     {
@@ -28,9 +26,9 @@ export const DifficultySelector = ({ difficulty, setDifficulty }: Props) => {
     }
   ]
 
-  async function onDifficultyClick(difficulty: Difficulty) {
+  function onDifficultyClick(difficulty: Difficulty) {
+    // the parent stores it as a preference
     setDifficulty(difficulty);
-    setPreference("speed-test-difficulty", difficulty);
   }
 
   return (

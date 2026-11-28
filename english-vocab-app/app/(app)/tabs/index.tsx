@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import ThemedRefreshControl from "@/components/theme/ThemedRefreshControl";
 import { useUserDataStore } from "@/hooks/store/userDataStore";
 import { useRouter } from "expo-router";
+import Toast from "react-native-toast-message";
 
 export default function HomeScreen() {
   const colors = useThemeColors();
@@ -24,14 +25,17 @@ export default function HomeScreen() {
     setRefreshing(true)
     try {
       await refreshUserData()
+    } catch (error) {
+      console.error("Could not refresh user data:", error)
+      Toast.show({ type: "error", text1: "Could not load your progress", text2: "Pull down to try again.", visibilityTime: 3000 })
     } finally {
       setRefreshing(false)
     }
-  }, [])
+  }, [refreshUserData])
 
   useEffect(() => {
-    setRefreshing(true)
-    setTimeout(refresh, 1000)
+    // noinspection JSIgnoredPromiseFromCall
+    refresh()
   }, []);
 
   function continueLearning() {

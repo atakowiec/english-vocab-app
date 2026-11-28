@@ -1,49 +1,64 @@
-import { createContext, ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+type Preferences = { [key: string]: unknown };
+
 type PreferencesContextType = {
+  /** False until the stored preferences have been read from AsyncStorage. */
+  loaded: boolean;
   getPreference: <T>(key: string, defaultValue?: T) => T;
   setPreference: (key: string, value: any) => void;
   removePreference: (key: string) => void;
 };
 
+const STORAGE_KEY = "preferences";
+
 const PreferencesContext = createContext<PreferencesContextType | null>(null);
 
+function persist(preferences: Preferences) {
+  AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(preferences))
+    .catch(console.error);
+}
+
 export function PreferencesProvider({ children }: { children: ReactNode }) {
-  const [preferences, setPreferences] = useState<{ [key: string]: string }>({});
+  const [preferences, setPreferences] = useState<Preferences>({});
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    AsyncStorage.getItem("preferences")
+    AsyncStorage.getItem(STORAGE_KEY)
       .then((item) => {
-        setPreferences(item ? JSON.parse(item) : {});
+        // Keep anything that was set before loading finished.
+        setPreferences((current) => ({ ...(item ? JSON.parse(item) : {}), ...current }));
       })
+      .catch(console.error)
+      .finally(() => setLoaded(true));
   }, []);
 
-  function setPreference(key: string, value: any) {
-    setPreferences((prev) => ({
-      ...prev,
-      [key]: value,
-    }));
+  // Save the *updated* object: saving `preferences` from the closure would always write the
+  // previous state, so the last change was never stored.
+  const setPreference = useCallback((key: string, value: any) => {
+    setPreferences((prev) => {
+      const next = { ...prev, [key]: value };
+      persist(next);
+      return next;
+    });
+  }, []);
 
-    AsyncStorage.setItem("preferences", JSON.stringify(preferences))
-      .catch(console.error);
-  }
-
-  function removePreference(key: string) {
+  const removePreference = useCallback((key: string) => {
     setPreferences((prev) => {
       const { [key]: _, ...rest } = prev;
+      persist(rest);
       return rest;
     });
-
-    AsyncStorage.setItem("preferences", JSON.stringify(preferences))
-      .catch(console.error);
-  }
+  }, []);
 
   function getPreference<T>(key: string, defaultValue?: T): T {
-    return preferences[key] as T || defaultValue as T;
+    // `in` instead of `||`, so stored false, 0 or "" are returned as they are.
+    return (key in preferences ? preferences[key] : defaultValue) as T;
   }
 
   return <PreferencesContext.Provider value={{
+    loaded,
     removePreference,
     setPreference,
     getPreference

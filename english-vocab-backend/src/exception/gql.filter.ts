@@ -1,12 +1,21 @@
-import { Catch, HttpException } from '@nestjs/common';
+import { ArgumentsHost, Catch, HttpException } from '@nestjs/common';
 import { GqlExceptionFilter } from '@nestjs/graphql';
 import { GraphQLError } from 'graphql';
+import { Response } from 'express';
 
 @Catch(HttpException)
 export class HttpGqlExceptionFilter implements GqlExceptionFilter {
-  catch(exception: HttpException) {
+  catch(exception: HttpException, host: ArgumentsHost) {
     const response = exception.getResponse();
     const status = exception.getStatus();
+
+    // REST controllers (e.g. the scraper) need a real HTTP response; returning a
+    // GraphQLError there would leave the request hanging.
+    if (host.getType() === 'http') {
+      const res = host.switchToHttp().getResponse<Response>();
+      res.status(status).json(typeof response === 'string' ? { statusCode: status, message: response } : response);
+      return;
+    }
 
     return new GraphQLError(exception.message, {
       extensions: {
@@ -29,6 +38,8 @@ export class HttpGqlExceptionFilter implements GqlExceptionFilter {
         return 'NOT_FOUND';
       case 409:
         return 'CONFLICT';
+      case 429:
+        return 'TOO_MANY_REQUESTS';
       default:
         return 'INTERNAL_SERVER_ERROR';
     }

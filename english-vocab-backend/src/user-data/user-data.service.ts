@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { GivenAnswerInput } from '../learn-status/dto/given-answer.input';
+import { ScoredAnswer } from '../learn-status/dto/given-answer.input';
 import { User } from '../user/user.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -23,7 +23,7 @@ export class UserDataService {
   }
 
   @OnEvent('words.learned')
-  async handleWordLearnedEvent(user: User, answers: GivenAnswerInput[]) {
+  async handleWordLearnedEvent(user: User, answers: ScoredAnswer[]) {
     // for now we will give 1exp for every correct answer
 
     const correctAnswers = answers.filter((a) => a.correct).length;
@@ -32,11 +32,11 @@ export class UserDataService {
   }
 
   async giveExpToUser(user: User, amount: number) {
-    user = (await this.userRepository.findOne({ where: { id: user.id } }))!;
+    if (amount <= 0) return;
 
-    user.exp += amount;
-
-    await this.userRepository.save(user);
+    // Atomic "exp = exp + amount" in SQL; a read-modify-write would lose XP when two
+    // answer batches are processed at the same time.
+    await this.userRepository.increment({ id: user.id }, 'exp', amount);
   }
 
   async getUserData(user: User): Promise<UserDataDto> {

@@ -1,16 +1,15 @@
 import { createContext, ReactNode, useContext, useEffect, useRef } from "react";
-import { getToken, removeToken, saveToken } from "@/utils/tokenStorage";
 import { useRouter } from "expo-router";
 import {
   LoginMutation,
   useGetUserDataLazyQuery,
   useLoginMutation,
-  useRefreshTokenLazyQuery,
   useRegisterMutation
 } from "@/graphql/gql-generated";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useUserStore } from "@/hooks/store/userStore";
 import { useUserDataStore } from "@/hooks/store/userDataStore";
+import { clearSession, refreshSession, setSessionExpiredHandler, storeSession } from "@/utils/authSession";
+import { HOME_ROUTE, LOGIN_ROUTE } from "@/constants/routes";
 
 type AuthPayload = LoginMutation["login"];
 type User = AuthPayload["user"];
@@ -30,26 +29,24 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const {user, setUser} = useUserStore()
   const accessToken = useRef<string | null>(null)
-  const [refreshToken] = useRefreshTokenLazyQuery({ fetchPolicy: "network-only" })
   const [register] = useRegisterMutation()
   const [login] = useLoginMutation()
   const userDataStore = useUserDataStore()
   const [fetchUserData] = useGetUserDataLazyQuery({fetchPolicy: "network-only"})
 
   useEffect(() => {
-    // noinspection JSIgnoredPromiseFromCall
-    handleRefreshToken()
-  }, [])
+    // The Apollo client calls this when the refresh token is rejected mid-session.
+    setSessionExpiredHandler(() => {
+      accessToken.current = null
+      setUser(null)
+      router.replace(LOGIN_ROUTE)
+    })
 
-  useEffect(() => {
-    (async () => {
-      if (!accessToken.current) {
-        await AsyncStorage.removeItem("access_token")
-      } else {
-        await AsyncStorage.setItem("access_token", accessToken.current)
-      }
-    })()
-  }, [accessToken]);
+    // noinspection JSIgnoredPromiseFromCall
+    restoreSession()
+
+    return () => setSessionExpiredHandler(null)
+  }, [])
 
   async function refreshUserData() {
     const data = await fetchUserData();
@@ -66,36 +63,27 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
     })
   }
 
-  async function handleRefreshToken() {
-    const token = await getToken()
+  async function restoreSession() {
+    const result = await refreshSession()
 
-    if (!token) {
-      router.replace("/(auth)/login")
+    if (result.status !== "ok") {
+      // "expired" already removed the stored tokens; "unavailable" keeps them so the next app
+      // start can try again (e.g. the phone was offline or the server was down).
+      router.replace(LOGIN_ROUTE)
       return
     }
 
+    accessToken.current = result.session.accessToken
+    setUser(result.session.user)
+
     try {
-      const refresh = await refreshToken({
-        variables: {
-          refreshToken: token,
-        },
-      })
-      const data = refresh.data?.refreshToken
-
-      if (!data?.user) {
-        await removeToken()
-        router.replace("/(auth)/login")
-        return
-      }
-
-      await updateState(data)
       await refreshUserData();
-
-      router.replace('/(app)')
-    } catch {
-      await removeToken()
-      router.replace("/(auth)/login")
+    } catch (error) {
+      // Not fatal: the home screen loads the user data again.
+      console.error("Could not load user data:", error)
     }
+
+    router.replace(HOME_ROUTE)
   }
 
   async function signIn(email: string, password: string): Promise<undefined | AuthPayload> {
@@ -113,7 +101,12 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
     }
 
     await updateState(data)
-    await refreshUserData();
+    try {
+      await refreshUserData();
+    } catch (error) {
+      // The user is logged in; the home screen loads the user data again.
+      console.error("Could not load user data:", error)
+    }
 
     return data
   }
@@ -127,24 +120,23 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
       }
     })
 
-    return !!response.data
+    return !!response.data?.register
   }
 
   async function signOut() {
     await updateState()
-    router.replace("/(auth)/login")
+    router.replace(LOGIN_ROUTE)
   }
 
   async function updateState(data: AuthPayload | null = null) {
     if (!data?.user) {
-      await removeToken()
+      await clearSession()
       accessToken.current = null
       setUser(null)
       return
     }
 
-    await AsyncStorage.setItem("access_token", data.accessToken)
-    await saveToken(data.refreshToken)
+    await storeSession(data)
     accessToken.current = data.accessToken
     setUser(data.user)
   }

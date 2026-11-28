@@ -1,14 +1,17 @@
 import { NestFactory } from '@nestjs/core';
+import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
 import { HttpGqlExceptionFilter } from './exception/gql.filter';
+import { AppEnv } from './config/env.validation';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const config = app.get<ConfigService<AppEnv, true>>(ConfigService);
 
   app.enableCors({
-    origin: 'http://localhost:8081',
-  })
+    origin: config.get('CORS_ORIGINS', { infer: true }),
+  });
   app.useGlobalFilters(new HttpGqlExceptionFilter());
-  await app.listen(process.env.PORT ?? 3000);
+  await app.listen(config.get('PORT', { infer: true }));
 }
 bootstrap();

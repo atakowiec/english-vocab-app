@@ -1,0 +1,99 @@
+/**
+ * Validates environment variables at startup so the app refuses to boot with
+ * missing or weak secrets instead of silently falling back to insecure defaults.
+ */
+export type AppEnv = {
+  NODE_ENV: string;
+  PORT: number;
+
+  DB_HOST: string;
+  DB_PORT: number;
+  DB_USERNAME: string;
+  DB_PASSWORD: string;
+  DB_DATABASE: string;
+  DB_SYNCHRONIZE: boolean;
+
+  JWT_ACCESS_SECRET: string;
+  JWT_REFRESH_SECRET: string;
+
+  /** When empty, the scraper REST endpoints are disabled entirely. */
+  SCRAPER_API_KEY: string;
+
+  CORS_ORIGINS: string[];
+
+  WORDNIK_API_KEY?: string;
+};
+
+const MIN_SECRET_LENGTH = 32;
+
+export function validateEnv(raw: Record<string, unknown>): AppEnv {
+  const errors: string[] = [];
+  const str = (key: string, fallback?: string): string => {
+    const value = raw[key];
+    if (typeof value === 'string' && value.trim() !== '') return value.trim();
+    if (fallback !== undefined) return fallback;
+    errors.push(`${key} is required`);
+    return '';
+  };
+  const int = (key: string, fallback: number): number => {
+    const value = raw[key];
+    if (value === undefined || value === '') return fallback;
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed) || parsed <= 0) errors.push(`${key} must be a positive integer`);
+    return parsed;
+  };
+
+  const nodeEnv = str('NODE_ENV', 'development');
+  const isProduction = nodeEnv === 'production';
+
+  const accessSecret = str('JWT_ACCESS_SECRET');
+  const refreshSecret = str('JWT_REFRESH_SECRET');
+  for (const [key, value] of [
+    ['JWT_ACCESS_SECRET', accessSecret],
+    ['JWT_REFRESH_SECRET', refreshSecret],
+  ] as const) {
+    if (value && value.length < MIN_SECRET_LENGTH) {
+      errors.push(`${key} must be at least ${MIN_SECRET_LENGTH} characters long`);
+    }
+  }
+  if (accessSecret && accessSecret === refreshSecret) {
+    errors.push('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be different');
+  }
+
+  const synchronize = str('DB_SYNCHRONIZE', 'false').toLowerCase() === 'true';
+  if (synchronize && isProduction) {
+    errors.push('DB_SYNCHRONIZE must not be enabled when NODE_ENV=production');
+  }
+
+  const scraperKey = str('SCRAPER_API_KEY', '');
+  if (scraperKey && scraperKey.length < MIN_SECRET_LENGTH) {
+    errors.push(
+      `SCRAPER_API_KEY must be at least ${MIN_SECRET_LENGTH} characters long (or empty to disable the scraper)`,
+    );
+  }
+
+  const env: AppEnv = {
+    NODE_ENV: nodeEnv,
+    PORT: int('PORT', 3000),
+    DB_HOST: str('DB_HOST', 'localhost'),
+    DB_PORT: int('DB_PORT', 3306),
+    DB_USERNAME: str('DB_USERNAME'),
+    DB_PASSWORD: str('DB_PASSWORD'),
+    DB_DATABASE: str('DB_DATABASE'),
+    DB_SYNCHRONIZE: synchronize,
+    JWT_ACCESS_SECRET: accessSecret,
+    JWT_REFRESH_SECRET: refreshSecret,
+    SCRAPER_API_KEY: scraperKey,
+    CORS_ORIGINS: str('CORS_ORIGINS', 'http://localhost:8081')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+    WORDNIK_API_KEY: str('WORDNIK_API_KEY', ''),
+  };
+
+  if (errors.length) {
+    throw new Error(`Invalid environment configuration (see .env-example):\n - ${errors.join('\n - ')}`);
+  }
+
+  return env;
+}
