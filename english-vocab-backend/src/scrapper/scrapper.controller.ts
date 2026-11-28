@@ -9,7 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ScrapperService } from './scrapper.service';
-import WordEntity from '../words/word.entity';
+import WordEntity from '../words/dto/word.entity';
 import { ScraperApiKeyGuard } from './scraper-api-key.guard';
 
 const MAX_WORDS_PER_REQUEST = 100;

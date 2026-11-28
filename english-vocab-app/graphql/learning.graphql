@@ -1,9 +1,17 @@
-mutation saveAnswers($input: [GivenAnswerInput!]!) {
-    saveAnswers(input: $input)
+mutation startSession($mode: LearningMode!) {
+    startSession(mode: $mode)
 }
 
-query getNextWords($mode: String!) {
-    getNextWords(mode: $mode) {
+mutation endSession($sessionId: Int!) {
+    endSession(sessionId: $sessionId)
+}
+
+mutation saveAnswers($sessionId: Int!, $answers: [GivenAnswerInput!]!) {
+    saveAnswers(sessionId: $sessionId, answers: $answers)
+}
+
+query getWords($mode: LearningMode!) {
+    getWords(mode: $mode) {
         word {
             id
             definition_en

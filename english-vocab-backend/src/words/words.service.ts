@@ -1,11 +1,11 @@
 import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import WordEntity from './word.entity';
+import WordEntity from './dto/word.entity';
 import { In, MoreThan, Repository } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
-import GameWord from './game-word.dto';
+import GameWord from './dto/game-word.dto';
 import { User } from '../user/user.entity';
-import { WordReport } from './word-report.entity';
-import WordLearnEntry from '../learn-status/dto/word-learn-entry.entity';
+import { WordReport } from './dto/word-report.entity';
+import LearnEntry from '../learn-status/entity/learn-entry.entity';
 import { PoolWord, WordPool } from './word-pool';
 
 export { normalizeAnswer } from './word-pool';
@@ -111,7 +111,7 @@ export class WordsService {
    * queries (reported words, the words themselves, answer counts) instead of one ORDER BY RAND()
    * full-table query per word.
    */
-  async getNextWords(_learnMode: LearnMode, user: User): Promise<GameWord[]> {
+  async getNextWords(user: User): Promise<GameWord[]> {
     this.logger.log(`Generating next words for user ${user.id}`);
     const pool = await this.getWordPool();
 
@@ -129,7 +129,7 @@ export class WordsService {
     const [words, counts] = await Promise.all([
       this.repository.find({ where: { id: In(ids), banned: false } }),
       this.repository.manager
-        .createQueryBuilder(WordLearnEntry, 'entry')
+        .createQueryBuilder(LearnEntry, 'entry')
         .select('entry.wordId', 'wordId')
         .addSelect('COUNT(*)', 'allAnswers')
         .addSelect('SUM(CASE WHEN entry.correct THEN 1 ELSE 0 END)', 'correctAnswers')

@@ -8,13 +8,14 @@ import { ApolloDriver, ApolloDriverConfig } from '@nestjs/apollo';
 import { ScrapperModule } from './scrapper/scrapper.module';
 import { WordsModule } from './words/words.module';
 import WordStatus from './scrapper/word-status.entity';
-import WordEntity from './words/word.entity';
-import WordLearnEntry from './learn-status/dto/word-learn-entry.entity';
+import WordEntity from './words/dto/word.entity';
+import LearnEntry from './learn-status/entity/learn-entry.entity';
+import LearningSession from './learn-status/entity/learning-session.entity';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { LearnStatusModule } from './learn-status/learn-status.module';
+import { LearningModule } from './learn-status/learning.module';
 import { UserDataModule } from './user-data/user-data.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
-import { WordReport } from './words/word-report.entity';
+import { WordReport } from './words/dto/word-report.entity';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { AppEnv, validateEnv } from './config/env.validation';
@@ -46,7 +47,7 @@ import { AppEnv, validateEnv } from './config/env.validation';
         username: config.get('DB_USERNAME', { infer: true }),
         password: config.get('DB_PASSWORD', { infer: true }),
         database: config.get('DB_DATABASE', { infer: true }),
-        entities: [User, WordStatus, WordEntity, WordLearnEntry, WordReport],
+        entities: [User, WordStatus, WordEntity, LearnEntry, LearningSession, WordReport],
         // Only for local development; env validation refuses this in production.
         synchronize: config.get('DB_SYNCHRONIZE', { infer: true }),
       }),
@@ -58,7 +59,7 @@ import { AppEnv, validateEnv } from './config/env.validation';
     AuthModule,
     ScrapperModule,
     WordsModule,
-    LearnStatusModule,
+    LearningModule,
     UserDataModule,
   ],
   controllers: [],

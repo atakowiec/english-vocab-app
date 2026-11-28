@@ -6,7 +6,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import ExpDataDto from '../user/dto/exp-data.dto';
 import ModeProgressDto from '../learn-status/dto/mode-progress.dto';
-import WordLearnEntry from '../learn-status/dto/word-learn-entry.entity';
+import LearnEntry from '../learn-status/entity/learn-entry.entity';
+import { LearningMode, LearningSubMode } from '../app.types';
 import UserDataDto from '../user/dto/user-data.dto';
 import { differenceInCalendarDays } from 'date-fns';
 import LearningStatsDto from '../user/dto/learning-stats.dto';
@@ -16,8 +17,8 @@ export class UserDataService {
   constructor(
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
-    @InjectRepository(WordLearnEntry)
-    private readonly learnEntryRepository: Repository<WordLearnEntry>,
+    @InjectRepository(LearnEntry)
+    private readonly learnEntryRepository: Repository<LearnEntry>,
   ) {
     // empty
   }
@@ -44,7 +45,7 @@ export class UserDataService {
       this.getUserStreak(user),
       this.getLastPlayedMode(user),
       this.getLearningStats(user),
-      this.getUserProgress('SPEED_MODE', user),
+      this.getUserProgress(LearningSubMode.SPEED_TEST, user),
     ]);
 
     return {
@@ -91,17 +92,19 @@ export class UserDataService {
     };
   }
 
-  async getLastPlayedMode(user: User): Promise<LearnMode | null> {
+  /** Mode of the session the user's latest answer was given in. */
+  async getLastPlayedMode(user: User): Promise<LearningMode | null> {
     const last = await this.learnEntryRepository
       .createQueryBuilder('entry')
-      .select('entry.mode', 'mode')
+      .innerJoin('entry.session', 'session')
+      .select('session.mode', 'mode')
       .where('entry.userId = :userId', { userId: user.id })
       .orderBy('entry.date', 'DESC')
       .addOrderBy('entry.id', 'DESC')
       .limit(1)
       .getRawOne<{ mode: string }>();
 
-    return (last?.mode as LearnMode | undefined) ?? null;
+    return (last?.mode as LearningMode | undefined) ?? null;
   }
 
   /** Consecutive days (ending today or yesterday) with at least one answer. */
@@ -146,7 +149,7 @@ export class UserDataService {
     };
   }
 
-  async getUserProgress(learnMode: LearnMode, user: User): Promise<ModeProgressDto> {
+  async getUserProgress(learnMode: LearningSubMode, user: User): Promise<ModeProgressDto> {
     const [totals, streak] = await Promise.all([
       this.learnEntryRepository
         .createQueryBuilder('entry')
@@ -170,7 +173,7 @@ export class UserDataService {
    * Answers are inserted in the order they were given (dates are set by the server), so the
    * auto-increment id gives that order.
    */
-  async getStreak(learnMode: LearnMode, user: User): Promise<number> {
+  async getStreak(learnMode: LearningSubMode, user: User): Promise<number> {
     const lastWrong = this.learnEntryRepository
       .createQueryBuilder('wrong')
       .select('COALESCE(MAX(wrong.id), 0)')

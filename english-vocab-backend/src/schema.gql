@@ -71,8 +71,13 @@ type UserDataDto {
 type Query {
   hello: String!
   wordOfTheDay: WordEntity!
-  getNextWords(mode: String!): [GameWord!]!
+  getWords(mode: LearningMode!): [GameWord!]!
   getUserData: UserDataDto!
+}
+
+enum LearningMode {
+  SPEED_TEST
+  LEARNING
 }
 
 type Mutation {
@@ -80,7 +85,9 @@ type Mutation {
   login(input: LoginInput!): AuthPayload!
   refreshToken(refreshToken: String!): AuthPayload!
   saveWordReport(wordId: Int!, reason: String!): Boolean!
-  saveAnswers(input: [GivenAnswerInput!]!): Boolean!
+  startSession(mode: LearningMode!): Int!
+  endSession(sessionId: Int!): Boolean!
+  saveAnswers(sessionId: Int!, answers: [GivenAnswerInput!]!): Boolean!
 }
 
 input RegisterInput {
@@ -96,8 +103,17 @@ input LoginInput {
 
 input GivenAnswerInput {
   word_id: Int!
-  sessionId: String!
   questionIndex: Int!
   prompt: String!
   answer: String!
+  learnMode: LearningSubMode!
+  distractors: [String!]! = []
+}
+
+enum LearningSubMode {
+  BUILDING
+  DEFINITION
+  INPUT
+  PAIR
+  SPEED_TEST
 }

@@ -2,9 +2,9 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository, SelectQueryBuilder } from 'typeorm';
 import { BadRequestException, HttpException, Logger } from '@nestjs/common';
-import WordEntity from './word.entity';
+import WordEntity from './dto/word.entity';
 import { MAX_REPORTS_PER_USER_PER_DAY, REPORTS_NEEDED_TO_BAN, WORD_POOL_TTL_MS, WordsService } from './words.service';
-import { WordReport } from './word-report.entity';
+import { WordReport } from './dto/word-report.entity';
 
 describe('WordsService', () => {
   let service: WordsService;
@@ -54,7 +54,7 @@ describe('WordsService', () => {
       tags: [],
       examples: [],
       other_forms: [],
-      learnStatuses: [],
+      learnEntries: [],
     };
 
     const saved: WordEntity = { id: 1, ...word, learnStatuses: undefined } as any;
@@ -91,7 +91,11 @@ describe('WordsService', () => {
     let poolQb: any;
 
     beforeEach(() => {
-      poolQb = { select: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), getMany: jest.fn().mockResolvedValue(poolRows) };
+      poolQb = {
+        select: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue(poolRows),
+      };
       reportQb = {
         select: jest.fn().mockReturnThis(),
         where: jest.fn().mockReturnThis(),
@@ -109,12 +113,14 @@ describe('WordsService', () => {
       (reportRepository.createQueryBuilder as jest.Mock).mockReturnValue(reportQb);
       (repository.manager as any).createQueryBuilder = jest.fn().mockReturnValue(countQb);
       (repository.find as jest.Mock).mockImplementation(async ({ where }) =>
-        poolRows.filter((w) => (where.id.value as number[]).includes(w.id)).map((w) => ({ ...w, examples: [], tags: [] })),
+        poolRows
+          .filter((w) => (where.id.value as number[]).includes(w.id))
+          .map((w) => ({ ...w, examples: [], tags: [] })),
       );
     });
 
     it('uses the cached pool: no ORDER BY RAND(), 3 small queries per call', async () => {
-      const result = await service.getNextWords('SPEED_MODE', { id: 9 } as any);
+      const result = await service.getNextWords({ id: 9 } as any);
 
       const ids = result.map((r) => r.word.id).sort();
       expect(ids).toEqual([1, 2, 3, 4]); // 5 was reported by this user
@@ -129,7 +135,7 @@ describe('WordsService', () => {
       expect(cat.similarPlWords).not.toContain('kot');
 
       // a second call within the TTL does not reload the pool
-      await service.getNextWords('SPEED_MODE', { id: 9 } as any);
+      await service.getNextWords({ id: 9 } as any);
       expect(poolQb.getMany).toHaveBeenCalledTimes(1);
     });
 

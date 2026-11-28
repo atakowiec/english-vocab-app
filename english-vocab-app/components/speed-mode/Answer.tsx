@@ -13,10 +13,10 @@ type Props = {
   parentLayoutData: LayoutData
 };
 
-export default function Answer({ answer, parentLayoutData: parent }: Props) {
+export default function Answer({answer, parentLayoutData: parent}: Props) {
   const colors = useThemeColors();
-  const { onAnswerClick, currentWord, stage } = useSpeedModeData();
-  const [layoutData, setLayoutData] = useState<LayoutData>({ height: 0, y: 0 });
+  const {currentWord, stage, onAnswerClick} = useSpeedModeData();
+  const [layoutData, setLayoutData] = useState<LayoutData>({height: 0, y: 0});
 
   const animation = useRef(new Animated.Value(0)).current;
 
@@ -64,19 +64,19 @@ export default function Answer({ answer, parentLayoutData: parent }: Props) {
     <Animated.View
       style={{
         overflow: "hidden",
-        transform: [{ translateY }],
+        transform: [{translateY}],
         opacity: opacity
       }}
       onLayout={(e) => {
-        const { height, y } = e.nativeEvent.layout;
-        setLayoutData({ height, y });
+        const {height, y} = e.nativeEvent.layout;
+        setLayoutData({height, y});
       }}
     >
       <TouchableOpacity
-        style={[styles.answerButton, { backgroundColor, zIndex: valid ? 100 : 0 }]}
+        style={[styles.answerButton, {backgroundColor, zIndex: valid ? 100 : 0}]}
         onPress={() => onAnswerClick(answer)}
         activeOpacity={0.8}>
-        <ThemedText style={{ textAlign: "center" }}>{answer}</ThemedText>
+        <ThemedText style={{textAlign: "center"}}>{answer}</ThemedText>
       </TouchableOpacity>
     </Animated.View>
   );

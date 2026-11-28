@@ -3,13 +3,14 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository, SelectQueryBuilder } from 'typeorm';
 import { UserDataService } from './user-data.service';
 import { User } from '../user/user.entity';
-import WordLearnEntry from '../learn-status/dto/word-learn-entry.entity';
+import LearnEntry from '../learn-status/entity/learn-entry.entity';
 
 // Helper to create a mock QueryBuilder with chainable methods
 function createMockQb<T extends object>() {
   const qb: Partial<jest.Mocked<SelectQueryBuilder<T>>> = {
     where: jest.fn().mockReturnThis(),
     andWhere: jest.fn().mockReturnThis(),
+    innerJoin: jest.fn().mockReturnThis(),
     orderBy: jest.fn().mockReturnThis(),
     limit: jest.fn().mockReturnThis(),
     offset: jest.fn().mockReturnThis(),
@@ -31,7 +32,7 @@ function createMockQb<T extends object>() {
 describe('UserDataService', () => {
   let service: UserDataService;
   let userRepo: jest.Mocked<Repository<User>>;
-  let entryRepo: jest.Mocked<Repository<WordLearnEntry>>;
+  let entryRepo: jest.Mocked<Repository<LearnEntry>>;
 
   beforeEach(async () => {
     const userRepoMock: Partial<jest.Mocked<Repository<User>>> = {
@@ -40,7 +41,7 @@ describe('UserDataService', () => {
       increment: jest.fn(),
     };
 
-    const entryRepoMock: Partial<jest.Mocked<Repository<WordLearnEntry>>> = {
+    const entryRepoMock: Partial<jest.Mocked<Repository<LearnEntry>>> = {
       find: jest.fn(),
       findOne: jest.fn(),
       createQueryBuilder: jest.fn(),
@@ -50,13 +51,13 @@ describe('UserDataService', () => {
       providers: [
         UserDataService,
         { provide: getRepositoryToken(User), useValue: userRepoMock },
-        { provide: getRepositoryToken(WordLearnEntry), useValue: entryRepoMock },
+        { provide: getRepositoryToken(LearnEntry), useValue: entryRepoMock },
       ],
     }).compile();
 
     service = module.get(UserDataService);
     userRepo = module.get(getRepositoryToken(User));
-    entryRepo = module.get(getRepositoryToken(WordLearnEntry));
+    entryRepo = module.get(getRepositoryToken(LearnEntry));
   });
 
   it('should be defined', () => {
@@ -101,50 +102,56 @@ describe('UserDataService', () => {
     expect(spy).toHaveBeenCalledWith(user, 2);
   });
 
-  it('getLastPlayedMode selects only the mode of the latest answer', async () => {
-    const qb = createMockQb<WordLearnEntry>();
+  it('getLastPlayedMode selects the session mode of the latest answer', async () => {
+    const qb = createMockQb<LearnEntry>();
     (entryRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
     const user: User = { id: 10 } as any;
 
-    qb.getRawOne.mockResolvedValueOnce({ mode: 'SPEED_MODE' });
-    await expect(service.getLastPlayedMode(user)).resolves.toBe('SPEED_MODE');
+    qb.getRawOne.mockResolvedValueOnce({ mode: 'SPEED_TEST' });
+    await expect(service.getLastPlayedMode(user)).resolves.toBe('SPEED_TEST');
 
     qb.getRawOne.mockResolvedValueOnce(undefined);
     await expect(service.getLastPlayedMode(user)).resolves.toBeNull();
 
-    expect(qb.select).toHaveBeenCalledWith('entry.mode', 'mode');
+    expect(qb.innerJoin).toHaveBeenCalledWith('entry.session', 'session');
+    expect(qb.select).toHaveBeenCalledWith('session.mode', 'mode');
     expect(qb.limit).toHaveBeenCalledWith(1);
     expect(entryRepo.findOne).not.toHaveBeenCalled(); // no entity (and relation) loading
   });
 
   it('getStreak counts the answers after the latest wrong one with a single COUNT query', async () => {
-    const qb = createMockQb<WordLearnEntry>();
+    const qb = createMockQb<LearnEntry>();
     (entryRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
     qb.getRawOne.mockResolvedValue({ streak: '250' });
 
-    await expect(service.getStreak('SPEED_MODE' as any, { id: 3 } as any)).resolves.toBe(250); // not capped at 100
+    await expect(service.getStreak('SPEED_TEST' as any, { id: 3 } as any)).resolves.toBe(250); // not capped at 100
     expect(qb.select).toHaveBeenCalledWith('COUNT(*)', 'streak');
     expect(entryRepo.find).not.toHaveBeenCalled();
   });
 
   it('getUserProgress uses COUNT/SUM instead of loading every answer', async () => {
-    const qb = createMockQb<WordLearnEntry>();
+    const qb = createMockQb<LearnEntry>();
     (entryRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
     qb.getRawOne.mockResolvedValue({ allAnswers: '3', correctAnswers: '2' });
     const streakSpy = jest.spyOn(service, 'getStreak').mockResolvedValue(4);
     const user: User = { id: 5 } as any;
 
-    const res = await service.getUserProgress('SPEED_MODE' as any, user);
+    const res = await service.getUserProgress('SPEED_TEST' as any, user);
 
     expect(res).toEqual({ streak: 4, allAnswers: 3, correctAnswers: 2 });
-    expect(streakSpy).toHaveBeenCalledWith('SPEED_MODE', user);
+    expect(streakSpy).toHaveBeenCalledWith('SPEED_TEST', user);
     expect(entryRepo.find).not.toHaveBeenCalled();
   });
 
   it('getLearningStats counts distinct words per period in one query, ISO weeks', async () => {
-    const qb = createMockQb<WordLearnEntry>();
+    const qb = createMockQb<LearnEntry>();
     (entryRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
-    qb.getRawOne.mockResolvedValue({ learnedToday: '1', learnedThisWeek: '7', learnedThisMonth: '20', learnedThisYear: null });
+    qb.getRawOne.mockResolvedValue({
+      learnedToday: '1',
+      learnedThisWeek: '7',
+      learnedThisMonth: '20',
+      learnedThisYear: null,
+    });
 
     const res = await service.getLearningStats({ id: 9 } as any);
 
@@ -157,7 +164,7 @@ describe('UserDataService', () => {
   });
 
   it('getUserStreak computes consecutive days from distinct dates', async () => {
-    const qb = createMockQb<WordLearnEntry>();
+    const qb = createMockQb<LearnEntry>();
     (entryRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
     const day = (offset: number) => {
       const d = new Date();

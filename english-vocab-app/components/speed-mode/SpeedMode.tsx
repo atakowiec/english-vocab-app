@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
-import { useSpeedModeData } from "@/context/SpeedModeContext";
-import { ThemedView } from "@/components/theme/ThemedView";
+import {useEffect, useState} from "react";
+import {useSpeedModeData} from "@/context/SpeedModeContext";
+import {ThemedView} from "@/components/theme/ThemedView";
 import RectProgressBar from "@/components/RectProgressBar";
-import { Dimensions } from "react-native";
+import {Dimensions} from "react-native";
 import MainQuestionScreen from "@/components/speed-mode/MainQuestionScreen";
 import CountdownScreen from "@/components/speed-mode/CountdownScreen";
 import DummyQuestionScreen from "@/components/speed-mode/DummyQuestionScreen";
@@ -13,7 +13,7 @@ import { router } from "expo-router";
 import React from "react";
 import { HOME_ROUTE } from "@/constants/routes";
 
-const { height, width } = Dimensions.get("window");
+const {height, width} = Dimensions.get("window");
 
 export default function SpeedMode() {
   const [countdown, setCountdown] = useState(5);
@@ -33,7 +33,7 @@ export default function SpeedMode() {
 
     if (countdown === -1) {
       setStage("answering")
-      setProgressData({ target: 0, duration: answerTime * 1000 })
+      setProgressData({target: 0, duration: answerTime * 1000})
       return;
     }
 
@@ -46,7 +46,7 @@ export default function SpeedMode() {
 
   function skipCountdown() {
     setCountdown(0)
-    setProgressData({ target: 0, duration: 0 })
+    setProgressData({target: 0, duration: 0})
   }
 
   return (

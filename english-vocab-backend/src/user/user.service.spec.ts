@@ -15,10 +15,7 @@ describe('UserService', () => {
     };
 
     const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        UserService,
-        { provide: getRepositoryToken(User), useValue: repository },
-      ],
+      providers: [UserService, { provide: getRepositoryToken(User), useValue: repository }],
     }).compile();
 
     service = module.get<UserService>(UserService);
@@ -37,7 +34,15 @@ describe('UserService', () => {
   });
 
   it('findById should call repository and return user when found', async () => {
-    const user: User = { id: 5, email: 'a@b.com', name: 'john', password: 'x', wordLearnEntries: [], exp: 0 } as User;
+    const user: User = {
+      id: 5,
+      email: 'a@b.com',
+      name: 'john',
+      password: 'x',
+      sessions: [],
+      learnEntries: [],
+      exp: 0,
+    } as User;
     (repository.findOne as jest.Mock).mockResolvedValue(user);
 
     const result = await service.findById(5);
