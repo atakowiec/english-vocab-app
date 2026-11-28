@@ -9,8 +9,10 @@ import LearningSession from './entity/learning-session.entity';
 import { normalizeAnswer, WordsService } from '../words/words.service';
 import GameWord from '../words/dto/game-word.dto';
 import WordEntity from '../words/dto/word.entity';
-import { Language, LearningMode, LearningSubMode } from '../app.types';
+import { Language, LearningMode, LearningPhase, LearningSubMode } from '../app.types';
 import { levenshtein } from '../utils/levenshtein.util';
+import { DEFAULT_SESSION_SIZE, isStrong, LearningProgressService } from './learning-progress.service';
+import SessionSummaryDto from './dto/session-summary.dto';
 
 export const MAX_ANSWERS_PER_BATCH = 50;
 /**
@@ -25,6 +27,9 @@ export const INPUT_MODE_MAX_TYPOS = 2;
 const MAX_QUESTION_INDEX = 1000;
 const MAX_TEXT_LENGTH = 255;
 const MAX_DISTRACTORS = 10;
+const MAX_HINTS = 20;
+/** A session can't have more known words than the largest session size. */
+const MAX_KNOWN_WORDS = 20;
 
 /** Which sub-modes may be answered inside a session of each mode. */
 const ALLOWED_SUB_MODES: Record<LearningMode, LearningSubMode[]> = {
@@ -43,6 +48,7 @@ export class LearningService {
     private readonly sessionRepository: Repository<LearningSession>,
     private readonly eventEmitter: EventEmitter2,
     private readonly wordsService: WordsService,
+    private readonly progressService: LearningProgressService,
   ) {
     // empty
   }
@@ -87,7 +93,20 @@ export class LearningService {
 
       for (const answer of answers) {
         const word = wordsById.get(answer.word_id)!;
-        const scored: ScoredAnswer = { ...answer, ...scoreAnswer(word, answer), date: new Date() };
+        const { correct: matches, language } = scoreAnswer(word, answer);
+        const revealed = answer.revealed === true;
+        const hintsUsed = answer.hintsUsed ?? 0;
+        // "Show answer" always counts as wrong, whatever was submitted.
+        const correct = matches && !revealed;
+        const scored: ScoredAnswer = {
+          ...answer,
+          hintsUsed,
+          revealed,
+          correct,
+          strong: isStrong({ correct, hintsUsed, revealed }),
+          language,
+          date: new Date(),
+        };
 
         // Already saved by an earlier (retried) batch.
         if (existingIndexes.has(answer.questionIndex)) continue;
@@ -103,6 +122,9 @@ export class LearningService {
           questionIndex: answer.questionIndex,
           language: scored.language,
           distractors: answer.distractors,
+          hintsUsed: scored.hintsUsed,
+          revealed: scored.revealed,
+          phase: session.mode === LearningMode.LEARNING ? (answer.phase ?? null) : null,
         });
       }
 
@@ -129,7 +151,11 @@ export class LearningService {
         !Object.values(LearningSubMode).includes(answer.learnMode) ||
         !Array.isArray(answer.distractors) ||
         answer.distractors.length > MAX_DISTRACTORS ||
-        answer.distractors.some(badText),
+        answer.distractors.some(badText) ||
+        (answer.hintsUsed != null &&
+          (!Number.isInteger(answer.hintsUsed) || answer.hintsUsed < 0 || answer.hintsUsed > MAX_HINTS)) ||
+        (answer.revealed != null && typeof answer.revealed !== 'boolean') ||
+        (answer.phase != null && !Object.values(LearningPhase).includes(answer.phase)),
     );
     const duplicateIndexes = new Set(answers.map((answer) => answer.questionIndex)).size !== answers.length;
 
@@ -161,6 +187,8 @@ export class LearningService {
     if (!Object.values(LearningMode).includes(mode)) throw new BadRequestException('Unknown learning mode');
 
     await this.sessionRepository.update({ user: { id: user.id }, active: true }, { active: false });
+    // Learning sessions that were left without ending (app closed) still move word progress.
+    await this.progressService.evaluateAbandonedSessions(user);
 
     return await this.sessionRepository.save({
       user: { id: user.id },
@@ -170,18 +198,62 @@ export class LearningService {
     });
   }
 
-  /** Marks the user's session as ended. Unknown or foreign sessions are ignored. */
-  async endSession(user: User, sessionId: number): Promise<void> {
+  /**
+   * Ends the user's session after it was played to the end. Learning sessions are evaluated
+   * (word progress moves) and return the recap; Speed Test sessions only return the score.
+   */
+  async endSession(user: User, sessionId: number): Promise<SessionSummaryDto> {
     if (!Number.isInteger(sessionId) || sessionId <= 0) throw new BadRequestException('Invalid session id');
 
-    await this.sessionRepository.update({ id: sessionId, user: { id: user.id } }, { active: false });
+    const session = await this.sessionRepository.findOne({ where: { id: sessionId, user: { id: user.id } } });
+    if (!session) throw new NotFoundException('Learning session not found');
+
+    if (session.mode === LearningMode.LEARNING) {
+      const summary = await this.progressService.evaluateSession(session.id, true);
+      return await this.progressService.toSummaryDto(summary);
+    }
+
+    await this.sessionRepository.update({ id: session.id }, { active: false });
+    const entries = await this.learnEntryRepository.find({
+      where: { session: { id: session.id } },
+      select: { id: true, correct: true, hintsUsed: true, revealed: true },
+    });
+    return {
+      learned: [],
+      struggled: [],
+      scheduled: [],
+      allAnswers: entries.length,
+      correctAnswers: entries.filter((entry) => entry.correct).length,
+      expGained: entries.filter(isStrong).length,
+    };
   }
 
-  async getWords(mode: LearningMode, user: User): Promise<GameWord[]> {
+  /**
+   * "I already know this" for a new word: it then only needs two correct answers in a row and
+   * skips the first review interval when learned.
+   */
+  async markWordKnown(user: User, sessionId: number, wordId: number): Promise<void> {
+    if (!Number.isInteger(wordId) || wordId <= 0) throw new BadRequestException('Invalid word id');
+
+    const session = await this.getAnswerableSession(user, sessionId);
+    if (session.mode !== LearningMode.LEARNING)
+      throw new BadRequestException('Only learning sessions have known words');
+    if (session.evaluated) throw new BadRequestException('This learning session has already ended');
+
+    const known = new Set(session.knownWordIds ?? []);
+    if (known.has(wordId)) return;
+    if (known.size >= MAX_KNOWN_WORDS) throw new BadRequestException('Too many known words in one session');
+
+    known.add(wordId);
+    await this.sessionRepository.update({ id: session.id }, { knownWordIds: [...known] });
+  }
+
+  async getWords(mode: LearningMode, user: User, count: number = DEFAULT_SESSION_SIZE): Promise<GameWord[]> {
     switch (mode) {
       case LearningMode.SPEED_TEST:
-      case LearningMode.LEARNING: // todo: pick words by learning progress / review schedule
         return await this.wordsService.getNextWords(user);
+      case LearningMode.LEARNING:
+        return await this.progressService.getLearningWords(user, count);
       default:
         throw new BadRequestException(`Unknown learning mode: ${String(mode)}`);
     }
@@ -190,7 +262,8 @@ export class LearningService {
 
 /**
  * Scores an answer from what the user was shown. The prompt must be the word's English word,
- * Polish word or English definition; the expected answer is the translation (or the English word).
+ * Polish word or English definition; the expected answer is the translation (for a definition:
+ * the Polish word).
  */
 export function scoreAnswer(
   word: Pick<WordEntity, 'word_en' | 'word_pl' | 'definition_en'>,
@@ -206,7 +279,7 @@ export function scoreAnswer(
     expected = word.word_en;
     language = Language.PL;
   } else if (word.definition_en && answer.prompt === word.definition_en) {
-    expected = word.word_en;
+    expected = word.word_pl;
     language = Language.EN;
   } else {
     throw new BadRequestException('Prompt does not match the referenced word');

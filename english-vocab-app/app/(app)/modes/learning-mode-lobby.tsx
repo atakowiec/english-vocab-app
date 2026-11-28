@@ -1,5 +1,5 @@
 import BackButton from "@/components/BackButton";
-import {StyleSheet, View} from "react-native";
+import {StyleSheet, TouchableOpacity, View} from "react-native";
 import {ThemedView} from "@/components/theme/ThemedView";
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {ThemedText} from "@/components/theme/ThemedText";
@@ -9,15 +9,34 @@ import FontAwesome from "@expo/vector-icons/FontAwesome";
 import {router} from "expo-router";
 import {useGlobalLearningContext} from "@/context/GlobalLearningContext";
 import {useAppContext} from "@/context/AppContext";
+import {usePreferences} from "@/context/PreferencesContext";
+import {useUserDataStore} from "@/hooks/store/userDataStore";
+import {SESSION_SIZE_PREFERENCE_KEY, SESSION_SIZES, SessionSize, toSessionSize} from "@/context/LearningModeContext";
+
+function StatTile({icon, color, value, label}: { icon: keyof typeof Ionicons.glyphMap; color: string; value: number; label: string }) {
+  const colors = useThemeColors();
+  return (
+    <View style={[styles.statTile, {backgroundColor: colors.background_blue_2}]}>
+      <Ionicons name={icon} size={22} color={color}/>
+      <ThemedText type="subtitle">{value}</ThemedText>
+      <ThemedText type="small" colorKey="text_secondary">{label}</ThemedText>
+    </View>
+  );
+}
 
 export default function LearningModeLobby() {
   const {setLoadingVisible} = useAppContext()
   const colors = useThemeColors();
   const {startSession} = useGlobalLearningContext()
+  const {getPreference, setPreference} = usePreferences();
+  // Read on every render: preferences load asynchronously.
+  const size = toSessionSize(getPreference(SESSION_SIZE_PREFERENCE_KEY))
+  const progress = useUserDataStore(data => data.learningProgress)
+  const nothingToLearn = progress.newAvailable === 0 && progress.dueToday === 0 && progress.inReview === 0 && progress.mastered > 0
 
   async function start() {
     setLoadingVisible(true);
-    await startSession("LEARNING")
+    await startSession("LEARNING", {count: size})
     setLoadingVisible(false);
     router.replace("/(app)/modes/learning-mode")
   }
@@ -26,32 +45,59 @@ export default function LearningModeLobby() {
     <ThemedView style={{flex: 1, padding: 10}}>
       <View style={styles.topBox}>
         <BackButton/>
+        <ThemedView colorKey={"background_blue_2"} style={styles.dueBox}>
+          <Ionicons name="repeat" size={24} color={colors.accent_blue}/>
+          <ThemedText style={{fontSize: 19}}>{progress.dueToday}</ThemedText>
+          <ThemedText type="small" colorKey="text_secondary">due today</ThemedText>
+        </ThemedView>
       </View>
       <View style={styles.titleBox}>
         <ThemedText type={"title"}>
           Learning Mode
         </ThemedText>
+        <View style={styles.stats}>
+          <StatTile icon="leaf-outline" color={colors.green} value={progress.newAvailable} label="new words"/>
+          <StatTile icon="time-outline" color={colors.accent_blue} value={progress.inReview} label="in review"/>
+          <StatTile icon="trophy-outline" color="#F2C94C" value={progress.mastered} label="mastered"/>
+        </View>
       </View>
       <View style={styles.bottomBox}>
+        <View style={{gap: 8}}>
+          <ThemedText type="small" colorKey="text_secondary" style={{marginLeft: 5}}>Words per session</ThemedText>
+          <View style={styles.sizeSelector}>
+            {SESSION_SIZES.map((option: SessionSize) => {
+              const selected = option === size;
+              return (
+                <TouchableOpacity key={option} activeOpacity={0.8}
+                                  onPress={() => setPreference(SESSION_SIZE_PREFERENCE_KEY, option)}
+                                  style={[styles.sizeButton, {backgroundColor: selected ? colors.accent_blue : colors.background_blue_2}]}>
+                  <ThemedText type="subtitle" colorKey={selected ? "background_blue_1" : "text_primary"}>{option}</ThemedText>
+                  <ThemedText type="small" colorKey={selected ? "background_blue_2" : "text_secondary"}>
+                    {option === 10 ? "quick" : option === 15 ? "regular" : "full"}
+                  </ThemedText>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
         <ThemedView colorKey={"background_blue_2"} style={styles.infoBox}>
           <View style={styles.infoHeader}>
             <Ionicons name="information-circle-outline" size={24} color={colors.text_secondary}/>
             <ThemedText style={{fontWeight: "bold"}} colorKey={"text_secondary"}>
-              Description
+              How it works
             </ThemedText>
           </View>
           <ThemedText style={{fontSize: 15}} colorKey={"text_secondary"}>
-            Learning Mode is your main training session: you’ll work through a set of words using different
-            mini-games that test definitions, translations, input, pairing and more. The system repeats
-            tough words more often and adapts to your progress, so each session helps you learn faster,
-            remember better and finish with every word mastered.
+            Words due for review come first, then new ones. New words start with a quick introduction, then every word
+            goes through pairs, tests, definitions, typing and word building until you know it, and a final speed check
+            closes the session. Learned words come back after 1–2 days, then a week, then two weeks.
           </ThemedText>
         </ThemedView>
         <View style={styles.bottomButtons}>
-          <ThemedButton style={styles.startButton} onPress={start}>
+          <ThemedButton style={[styles.startButton, nothingToLearn && {opacity: 0.6}]} onPress={start}>
             <FontAwesome name={"play"} size={18} color={colors.background_blue_1}/>
             <ThemedText colorKey={"background_blue_1"}>
-              Start
+              {nothingToLearn ? "Practise anyway" : "Start"}
             </ThemedText>
           </ThemedButton>
         </View>
@@ -67,22 +113,45 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 10,
   },
-  streakBox: {
+  dueBox: {
     height: 60,
     paddingHorizontal: 20,
     borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",
-    gap: 10,
+    gap: 8,
   },
   titleBox: {
     alignItems: "center",
     flex: 1,
-    marginTop: "25%"
+    marginTop: "20%",
+    gap: 25,
+  },
+  stats: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  statTile: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 15,
+    borderRadius: 20,
+    gap: 2,
   },
   bottomBox: {
     gap: 15,
+  },
+  sizeSelector: {
+    flexDirection: "row",
+    gap: 15,
+  },
+  sizeButton: {
+    flex: 1,
+    padding: 10,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
   },
   infoBox: {
     padding: 20,

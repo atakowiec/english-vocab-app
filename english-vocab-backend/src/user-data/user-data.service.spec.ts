@@ -4,6 +4,7 @@ import { Repository, SelectQueryBuilder } from 'typeorm';
 import { UserDataService } from './user-data.service';
 import { User } from '../user/user.entity';
 import LearnEntry from '../learn-status/entity/learn-entry.entity';
+import { LearningProgressService } from '../learn-status/learning-progress.service';
 
 // Helper to create a mock QueryBuilder with chainable methods
 function createMockQb<T extends object>() {
@@ -52,6 +53,14 @@ describe('UserDataService', () => {
         UserDataService,
         { provide: getRepositoryToken(User), useValue: userRepoMock },
         { provide: getRepositoryToken(LearnEntry), useValue: entryRepoMock },
+        {
+          provide: LearningProgressService,
+          useValue: {
+            getLearningProgress: jest
+              .fn()
+              .mockResolvedValue({ newAvailable: 0, dueToday: 0, inReview: 0, mastered: 0 }),
+          },
+        },
       ],
     }).compile();
 
@@ -89,14 +98,15 @@ describe('UserDataService', () => {
     expect(userRepo.increment).not.toHaveBeenCalled();
   });
 
-  it('handleWordLearnedEvent should count only correct answers and give exp', async () => {
+  it('handleWordLearnedEvent should count only strong correct answers and give exp', async () => {
     const user: User = { id: 2, exp: 0 } as any;
     const spy = jest.spyOn(service, 'giveExpToUser').mockResolvedValue();
 
     await service.handleWordLearnedEvent(user, [
-      { correct: true } as any,
-      { correct: false } as any,
-      { correct: true } as any,
+      { correct: true, strong: true } as any,
+      { correct: false, strong: false } as any,
+      { correct: true, strong: false } as any, // used a lifebuoy
+      { correct: true, strong: true } as any,
     ]);
 
     expect(spy).toHaveBeenCalledWith(user, 2);

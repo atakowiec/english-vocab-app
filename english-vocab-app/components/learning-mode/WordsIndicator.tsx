@@ -1,24 +1,44 @@
-import {View} from "react-native";
-import styles from "@/styles/learning-mode";
-import {ThemedView} from "@/components/theme/ThemedView";
+import {StyleSheet, View} from "react-native";
+import {useThemeColors} from "@/hooks/theme/useThemeColor";
+import {useLearningModeContext} from "@/context/LearningModeContext";
+import {WordStatus} from "@/learning/engine";
+import {ThemeColors} from "@/constants/Colors";
 
+const STATUS_COLOR: Record<WordStatus, keyof ThemeColors> = {
+  new: "background_blue_3",
+  learning: "accent_blue",
+  struggling: "red",
+  done: "green",
+};
+
+/** One cell per word of the session: grey new, blue in progress, red struggling, green done. */
 export default function WordsIndicator() {
-  const getWordColor = (num: number) => {
-    if (num < 5) {
-      return "green"
-    }
-    if (num < 8) {
-      return "red"
-    }
-
-    return "background_blue_3"
-  }
+  const colors = useThemeColors();
+  const {wordStatuses} = useLearningModeContext();
 
   return (
     <View style={styles.wordIndicator}>
-      {Array.from({ length: 20 }, (_, i) => i + 1).map((num) => (
-        <ThemedView style={[styles.indicatorEntry]} colorKey={getWordColor(num)} key={num}/> // todo finish someday
+      {wordStatuses.map(({wordId, status, current}) => (
+        <View key={wordId}
+              style={[
+                styles.indicatorEntry,
+                {backgroundColor: colors[STATUS_COLOR[status]]},
+                current && {borderColor: colors.text_primary, borderWidth: 2, transform: [{scaleY: 1.3}]},
+              ]}/>
       ))}
     </View>
   )
 }
+
+const styles = StyleSheet.create({
+  wordIndicator: {
+    flexDirection: "row",
+    gap: 3,
+    paddingVertical: 6,
+  },
+  indicatorEntry: {
+    flex: 1,
+    height: 10,
+    borderRadius: 5,
+  },
+});

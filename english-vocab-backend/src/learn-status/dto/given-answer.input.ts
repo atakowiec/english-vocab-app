@@ -1,5 +1,5 @@
 import { Field, InputType, Int } from '@nestjs/graphql';
-import { Language, LearningSubMode } from '../../app.types';
+import { Language, LearningPhase, LearningSubMode } from '../../app.types';
 
 /**
  * A single answer given by the user during a learning session. Correctness is always
@@ -27,11 +27,25 @@ export class GivenAnswerInput {
   /** Wrong options that were shown next to the correct one (empty for typed answers). */
   @Field(() => [String], { defaultValue: [] })
   distractors: string[];
+
+  /** Lifebuoys used for this question. */
+  @Field(() => Int, { defaultValue: 0 })
+  hintsUsed: number;
+
+  /** "Show answer" was pressed; the answer always counts as wrong. */
+  @Field({ defaultValue: false })
+  revealed: boolean;
+
+  /** Learning sessions only. */
+  @Field(() => LearningPhase, { nullable: true })
+  phase?: LearningPhase | null;
 }
 
 /** An answer after server-side scoring; this is what the `words.learned` event carries. */
 export type ScoredAnswer = GivenAnswerInput & {
   correct: boolean;
+  /** Correct without lifebuoys; only these count towards learning a word and XP. */
+  strong: boolean;
   date: Date;
   language: Language;
 };

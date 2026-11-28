@@ -46,5 +46,11 @@ query GetUserData {
             correctAnswers
             allAnswers
         }
+        learningProgress {
+            newAvailable
+            dueToday
+            inReview
+            mastered
+        }
     }
 }

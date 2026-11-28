@@ -12,6 +12,17 @@ export enum LearningSubMode {
   INPUT = 'INPUT',
   PAIR = 'PAIR',
   SPEED_TEST = 'SPEED_TEST',
+  TEST = 'TEST',
+}
+
+/** The part of a learning session an answer was given in. */
+export enum LearningPhase {
+  /** First look at new words (Pair, Test or Definition). */
+  INTRO = 'INTRO',
+  /** Every mode, until each word reaches its target. */
+  PRACTICE = 'PRACTICE',
+  /** Final Speed Test round; a word repeats until it is answered correctly. */
+  SPEED_CHECK = 'SPEED_CHECK',
 }
 
 export enum Language {
@@ -25,6 +36,10 @@ registerEnumType(LearningMode, {
 
 registerEnumType(LearningSubMode, {
   name: 'LearningSubMode',
+});
+
+registerEnumType(LearningPhase, {
+  name: 'LearningPhase',
 });
 
 registerEnumType(Language, {

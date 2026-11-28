@@ -16,17 +16,21 @@ const DraggableItem = ({item, onDrop, pan, revealAnswer, valid}: DraggableItemPr
   const {width} = useWindowDimensions()
   const colors = useThemeColors();
 
-  const animatedPadding = useRef(new Animated.Value(0)).current;
-  const iconOpacity = useRef(new Animated.Value(0)).current;
-  const [displayedState, setDisplayedState] = useState<null | boolean>(null);
+  const [animatedPadding] = useState(() => new Animated.Value(0));
+  const [iconOpacity] = useState(() => new Animated.Value(0));
+  const displayedState = revealAnswer ? valid : null;
   const [isDragging, setIsDragging] = useState(false);
-  const scale = useRef(new Animated.Value(1)).current;
+  const [scale] = useState(() => new Animated.Value(1));
+  // The gesture handlers are created once; these refs give them the latest props.
+  const onDropRef = useRef(onDrop);
+  const revealedRef = useRef(revealAnswer);
+  useEffect(() => {
+    onDropRef.current = onDrop;
+    revealedRef.current = revealAnswer;
+  }, [onDrop, revealAnswer]);
 
   useEffect(() => {
-    let isCancelled = false;
-
     if (revealAnswer) {
-      setDisplayedState(valid);
       Animated.parallel([
         Animated.timing(animatedPadding, {
           toValue: 25,
@@ -51,21 +55,16 @@ const DraggableItem = ({item, onDrop, pan, revealAnswer, valid}: DraggableItemPr
           duration: 250,
           useNativeDriver: true,
         }),
-      ]).start(() => {
-        if (!isCancelled) {
-          setDisplayedState(null);
-        }
-      });
+      ]).start();
     }
+  }, [revealAnswer, animatedPadding, iconOpacity]);
 
-    return () => {
-      isCancelled = true;
-    }
-  }, [revealAnswer, valid]);
-
-  const panResponder = useRef(
+  // Refs are only read inside the gesture callbacks, never during render.
+  // eslint-disable-next-line react-hooks/refs
+  const [panResponder] = useState(() =>
     PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
+      // No more dragging once the answers are shown.
+      onStartShouldSetPanResponder: () => !revealedRef.current,
       onPanResponderGrant: () => {
         setIsDragging(true);
         Animated.spring(scale, {
@@ -105,10 +104,10 @@ const DraggableItem = ({item, onDrop, pan, revealAnswer, valid}: DraggableItemPr
         // @ts-ignore
         const dropY = pan.y.__getValue();
 
-        onDrop(item.word.id, dropX, dropY);
+        onDropRef.current(item.word.id, dropX, dropY);
       },
     })
-  ).current;
+  );
 
   return (
     <Animated.View
@@ -133,7 +132,7 @@ const DraggableItem = ({item, onDrop, pan, revealAnswer, valid}: DraggableItemPr
       <Animated.Text
         style={{textAlign: "center", paddingLeft: animatedPadding, fontSize: 16, color: colors.text_secondary}}
         numberOfLines={1}>
-        {item.language == "en" ? item.word.word_pl : item.word.word_en}
+        {item.language === "en" ? item.word.word_pl : item.word.word_en}
       </Animated.Text>
     </Animated.View>
   );

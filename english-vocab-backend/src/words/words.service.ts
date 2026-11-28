@@ -115,16 +115,31 @@ export class WordsService {
     this.logger.log(`Generating next words for user ${user.id}`);
     const pool = await this.getWordPool();
 
-    // Don't keep showing a word to the user who reported it while it waits for more reports.
+    const excluded = await this.getReportedWordIds(user);
+    const ids = pool.pickQuestions(WORDS_PER_BATCH, excluded).map((word) => word.id);
+    const result = await this.buildGameWords(user, ids);
+
+    this.logger.log(`Prepared ${result.length} game words for user ${user.id}`);
+    return result;
+  }
+
+  /** Words the user reported; they are not shown to that user again while they wait for more reports. */
+  async getReportedWordIds(user: User): Promise<Set<number>> {
     const reported = await this.reportRepository
       .createQueryBuilder('report')
       .select('report.wordId', 'wordId')
       .where('report.userId = :userId', { userId: user.id })
       .getRawMany<{ wordId: number | string }>();
-    const excluded = new Set(reported.map((row) => Number(row.wordId)));
+    return new Set(reported.map((row) => Number(row.wordId)));
+  }
 
-    const ids = pool.pickQuestions(WORDS_PER_BATCH, excluded).map((word) => word.id);
+  /**
+   * Full words with wrong answers (from the cached pool) and the user's answer counts, in the
+   * order of `ids`. Words banned since the pool was loaded are left out.
+   */
+  async buildGameWords(user: User, ids: number[]): Promise<GameWord[]> {
     if (!ids.length) return [];
+    const pool = await this.getWordPool();
 
     const [words, counts] = await Promise.all([
       this.repository.find({ where: { id: In(ids), banned: false } }),
@@ -159,7 +174,6 @@ export class WordsService {
       });
     }
 
-    this.logger.log(`Prepared ${result.length} game words for user ${user.id}`);
     return result;
   }
 

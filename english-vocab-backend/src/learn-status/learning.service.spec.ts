@@ -8,7 +8,8 @@ import LearningSession from './entity/learning-session.entity';
 import { GivenAnswerInput } from './dto/given-answer.input';
 import { User } from '../user/user.entity';
 import { WordsService } from '../words/words.service';
-import { LearningMode, LearningSubMode } from '../app.types';
+import { LearningMode, LearningPhase, LearningSubMode } from '../app.types';
+import { LearningProgressService } from './learning-progress.service';
 
 describe('LearningService', () => {
   let service: LearningService;
@@ -52,6 +53,12 @@ describe('LearningService', () => {
     save: jest.fn(),
   };
   const wordsService = { getNextWords: jest.fn() };
+  const progressService = {
+    evaluateAbandonedSessions: jest.fn(),
+    evaluateSession: jest.fn(),
+    toSummaryDto: jest.fn(),
+    getLearningWords: jest.fn(),
+  };
 
   const answer = (overrides: Partial<GivenAnswerInput> = {}): GivenAnswerInput => ({
     word_id: 1,
@@ -60,6 +67,8 @@ describe('LearningService', () => {
     answer: 'kot',
     learnMode: LearningSubMode.SPEED_TEST,
     distractors: ['pies'],
+    hintsUsed: 0,
+    revealed: false,
     ...overrides,
   });
 
@@ -80,6 +89,7 @@ describe('LearningService', () => {
         { provide: getRepositoryToken(LearningSession), useValue: sessionRepo },
         { provide: EventEmitter2, useValue: emitter },
         { provide: WordsService, useValue: wordsService },
+        { provide: LearningProgressService, useValue: progressService },
       ],
     }).compile();
 
@@ -187,10 +197,51 @@ describe('LearningService', () => {
       sessionRepo.findOne.mockResolvedValue(session({ mode: LearningMode.LEARNING }));
 
       await service.saveAnswers(user, 7, [
-        answer({ learnMode: LearningSubMode.DEFINITION, prompt: 'a small furry animal', answer: 'cat' }),
+        answer({
+          learnMode: LearningSubMode.DEFINITION,
+          prompt: 'a small furry animal',
+          answer: 'kot',
+          phase: LearningPhase.INTRO,
+        }),
       ]);
 
-      expect(insertQb.values.mock.calls[0][0][0]).toMatchObject({ correct: true, mode: LearningSubMode.DEFINITION });
+      expect(insertQb.values.mock.calls[0][0][0]).toMatchObject({
+        correct: true,
+        mode: LearningSubMode.DEFINITION,
+        phase: LearningPhase.INTRO,
+      });
+    });
+
+    it('stores lifebuoys and treats hinted answers as correct but not strong', async () => {
+      sessionRepo.findOne.mockResolvedValue(session({ mode: LearningMode.LEARNING }));
+
+      await service.saveAnswers(user, 7, [answer({ learnMode: LearningSubMode.TEST, hintsUsed: 2 })]);
+
+      expect(insertQb.values.mock.calls[0][0][0]).toMatchObject({ correct: true, hintsUsed: 2, revealed: false });
+      expect(emitter.emit.mock.calls[0][2][0]).toMatchObject({ correct: true, strong: false });
+    });
+
+    it('counts a revealed answer as wrong even if it matches', async () => {
+      sessionRepo.findOne.mockResolvedValue(session({ mode: LearningMode.LEARNING }));
+
+      await service.saveAnswers(user, 7, [answer({ learnMode: LearningSubMode.TEST, revealed: true })]);
+
+      expect(insertQb.values.mock.calls[0][0][0]).toMatchObject({ correct: false, revealed: true });
+    });
+
+    it('does not store a phase for speed test sessions', async () => {
+      await service.saveAnswers(user, 7, [answer({ phase: LearningPhase.PRACTICE })]);
+
+      expect(insertQb.values.mock.calls[0][0][0].phase).toBeNull();
+    });
+
+    it.each([
+      ['negative hints', { hintsUsed: -1 }],
+      ['fractional hints', { hintsUsed: 1.5 }],
+      ['too many hints', { hintsUsed: 21 }],
+      ['unknown phase', { phase: 'LATER' as LearningPhase }],
+    ])('rejects %s', async (_name, overrides) => {
+      await expect(service.saveAnswers(user, 7, [answer(overrides)])).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('rate limits users who answer faster than a human could', async () => {
@@ -234,8 +285,12 @@ describe('LearningService', () => {
       expect(scoreAnswer(word, answer({ prompt: 'kot', answer: 'cap' })).correct).toBe(false);
     });
 
-    it('expects the English word for a definition prompt', () => {
-      expect(scoreAnswer(word, answer({ prompt: word.definition_en, answer: 'cat' })).correct).toBe(true);
+    it('expects the Polish word for a definition prompt', () => {
+      expect(scoreAnswer(word, answer({ prompt: word.definition_en, answer: 'kot' }))).toEqual({
+        correct: true,
+        language: 'en',
+      });
+      expect(scoreAnswer(word, answer({ prompt: word.definition_en, answer: 'cat' })).correct).toBe(false);
     });
 
     it('tolerates small typos only in Input Mode', () => {
@@ -259,25 +314,75 @@ describe('LearningService', () => {
         expect.objectContaining({ user: { id: 42 }, mode: LearningMode.LEARNING, active: true }),
       );
       expect(created.id).toBe(9);
+      expect(progressService.evaluateAbandonedSessions).toHaveBeenCalledWith(user);
     });
 
     it('startSession rejects unknown modes', async () => {
       await expect(service.startSession(user, 'NOPE' as LearningMode)).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it("endSession only touches the user's own session", async () => {
-      await service.endSession(user, 7);
+    it("endSession only looks up the user's own session", async () => {
+      sessionRepo.findOne.mockResolvedValue(null);
 
-      expect(sessionRepo.update).toHaveBeenCalledWith({ id: 7, user: { id: 42 } }, { active: false });
+      await expect(service.endSession(user, 7)).rejects.toBeInstanceOf(NotFoundException);
+      expect(sessionRepo.findOne).toHaveBeenCalledWith({ where: { id: 7, user: { id: 42 } } });
+    });
+
+    it('endSession evaluates a learning session and returns the recap', async () => {
+      sessionRepo.findOne.mockResolvedValue(session({ mode: LearningMode.LEARNING }));
+      progressService.evaluateSession.mockResolvedValue({ stored: true });
+      progressService.toSummaryDto.mockResolvedValue({ recap: true });
+
+      await expect(service.endSession(user, 7)).resolves.toEqual({ recap: true });
+      expect(progressService.evaluateSession).toHaveBeenCalledWith(7, true);
+      expect(progressService.toSummaryDto).toHaveBeenCalledWith({ stored: true });
+    });
+
+    it('endSession of a speed test session returns only the score', async () => {
+      const entryRepo = repo as unknown as { find: jest.Mock };
+      entryRepo.find = jest.fn().mockResolvedValue([
+        { correct: true, hintsUsed: 0, revealed: false },
+        { correct: false, hintsUsed: 0, revealed: false },
+      ]);
+
+      const result = await service.endSession(user, 7);
+
+      expect(sessionRepo.update).toHaveBeenCalledWith({ id: 7 }, { active: false });
+      expect(progressService.evaluateSession).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ learned: [], allAnswers: 2, correctAnswers: 1, expGained: 1 });
+    });
+
+    it('markWordKnown adds the word to a learning session once', async () => {
+      sessionRepo.findOne.mockResolvedValue(session({ mode: LearningMode.LEARNING, knownWordIds: [3] }));
+
+      await service.markWordKnown(user, 7, 5);
+      await service.markWordKnown(user, 7, 3);
+
+      expect(sessionRepo.update).toHaveBeenCalledTimes(1);
+      expect(sessionRepo.update).toHaveBeenCalledWith({ id: 7 }, { knownWordIds: [3, 5] });
+    });
+
+    it('markWordKnown rejects speed test and evaluated sessions', async () => {
+      await expect(service.markWordKnown(user, 7, 5)).rejects.toBeInstanceOf(BadRequestException);
+
+      sessionRepo.findOne.mockResolvedValue(session({ mode: LearningMode.LEARNING, evaluated: true }));
+      await expect(service.markWordKnown(user, 7, 5)).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 
   describe('getWords', () => {
-    it.each([LearningMode.SPEED_TEST, LearningMode.LEARNING])('returns the next words for %s', async (mode) => {
+    it('returns random words for speed test', async () => {
       wordsService.getNextWords.mockResolvedValue(['w']);
 
-      await expect(service.getWords(mode, user)).resolves.toEqual(['w']);
+      await expect(service.getWords(LearningMode.SPEED_TEST, user)).resolves.toEqual(['w']);
       expect(wordsService.getNextWords).toHaveBeenCalledWith(user);
+    });
+
+    it('returns progress-based words for learning, with the session size', async () => {
+      progressService.getLearningWords.mockResolvedValue(['l']);
+
+      await expect(service.getWords(LearningMode.LEARNING, user, 15)).resolves.toEqual(['l']);
+      expect(progressService.getLearningWords).toHaveBeenCalledWith(user, 15);
     });
 
     it('rejects unknown modes', async () => {

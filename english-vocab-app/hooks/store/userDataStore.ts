@@ -26,6 +26,12 @@ export const useUserDataStore = create<UserDataStore>(set => ({
     learnedThisMonth: 0,
     learnedThisYear: 0
   },
+  learningProgress: {
+    newAvailable: 0,
+    dueToday: 0,
+    inReview: 0,
+    mastered: 0
+  },
   lastPlayedMode: null,
   set
 }))

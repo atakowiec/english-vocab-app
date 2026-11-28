@@ -2,7 +2,7 @@ import { Column, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } 
 import WordEntity from '../../words/dto/word.entity';
 import { User } from '../../user/user.entity';
 import LearningSession from './learning-session.entity';
-import { Language, LearningSubMode } from '../../app.types';
+import { Language, LearningPhase, LearningSubMode } from '../../app.types';
 
 /**
  * A single answer given by a user, scored by the server.
@@ -51,4 +51,15 @@ export default class LearnEntry {
   /** Wrong options that were shown, if any. */
   @Column('json', { nullable: true })
   distractors: string[] | null;
+
+  /** Lifebuoys used before answering; a hinted correct answer is "weak". */
+  @Column({ type: 'int', default: 0 })
+  hintsUsed: number;
+
+  /** The user pressed "Show answer" (always counts as wrong). */
+  @Column({ default: false })
+  revealed: boolean;
+
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  phase: LearningPhase | null;
 }

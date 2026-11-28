@@ -1,6 +1,7 @@
 import { Field, ObjectType } from '@nestjs/graphql';
 import WordEntity from './word.entity';
 import WordLearnStatusDto from './word-learn-status.dto';
+import WordProgressDto from '../../learn-status/dto/word-progress.dto';
 
 /**
  * A GraphQL object type representing a game word, including all the data needed for the frontend
@@ -19,4 +20,8 @@ export default class GameWord {
 
   @Field(() => [String])
   similarPlWords: string[];
+
+  /** Only for learning words. */
+  @Field(() => WordProgressDto, { nullable: true })
+  progress?: WordProgressDto | null;
 }

@@ -3,15 +3,42 @@ mutation startSession($mode: LearningMode!) {
 }
 
 mutation endSession($sessionId: Int!) {
-    endSession(sessionId: $sessionId)
+    endSession(sessionId: $sessionId) {
+        correctAnswers
+        allAnswers
+        expGained
+        learned {
+            id
+            word_en
+            word_pl
+        }
+        struggled {
+            id
+            word_en
+            word_pl
+        }
+        scheduled {
+            stage
+            nextReviewAt
+            word {
+                id
+                word_en
+                word_pl
+            }
+        }
+    }
+}
+
+mutation markWordKnown($sessionId: Int!, $wordId: Int!) {
+    markWordKnown(sessionId: $sessionId, wordId: $wordId)
 }
 
 mutation saveAnswers($sessionId: Int!, $answers: [GivenAnswerInput!]!) {
     saveAnswers(sessionId: $sessionId, answers: $answers)
 }
 
-query getWords($mode: LearningMode!) {
-    getWords(mode: $mode) {
+query getWords($mode: LearningMode!, $count: Int) {
+    getWords(mode: $mode, count: $count) {
         word {
             id
             definition_en
@@ -29,6 +56,16 @@ query getWords($mode: LearningMode!) {
             allAnswers
             correctAnswers
             incorrectAnswers
+        }
+        progress {
+            stage
+            isReview
+            nextReviewAt
+            modeStats {
+                mode
+                correct
+                wrong
+            }
         }
     }
 }

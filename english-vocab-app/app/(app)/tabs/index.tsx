@@ -44,6 +44,10 @@ export default function HomeScreen() {
         router.push("/(app)/modes/speed-mode-lobby")
         break;
 
+      case "LEARNING":
+        router.push("/(app)/modes/learning-mode-lobby")
+        break;
+
       default:
         router.push("/(app)/tabs/mode-selector")
         break;

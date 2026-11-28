@@ -11,6 +11,7 @@ import WordStatus from './scrapper/word-status.entity';
 import WordEntity from './words/dto/word.entity';
 import LearnEntry from './learn-status/entity/learn-entry.entity';
 import LearningSession from './learn-status/entity/learning-session.entity';
+import WordProgress from './learn-status/entity/word-progress.entity';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { LearningModule } from './learn-status/learning.module';
 import { UserDataModule } from './user-data/user-data.module';
@@ -47,7 +48,7 @@ import { AppEnv, validateEnv } from './config/env.validation';
         username: config.get('DB_USERNAME', { infer: true }),
         password: config.get('DB_PASSWORD', { infer: true }),
         database: config.get('DB_DATABASE', { infer: true }),
-        entities: [User, WordStatus, WordEntity, LearnEntry, LearningSession, WordReport],
+        entities: [User, WordStatus, WordEntity, LearnEntry, LearningSession, WordProgress, WordReport],
         // Only for local development; env validation refuses this in production.
         synchronize: config.get('DB_SYNCHRONIZE', { infer: true }),
       }),

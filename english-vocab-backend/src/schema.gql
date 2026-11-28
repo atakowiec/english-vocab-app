@@ -33,11 +33,54 @@ type WordLearnStatusDto {
   incorrectAnswers: Int!
 }
 
+type ModeStatDto {
+  mode: LearningSubMode!
+  correct: Int!
+  wrong: Int!
+}
+
+enum LearningSubMode {
+  BUILDING
+  DEFINITION
+  INPUT
+  PAIR
+  SPEED_TEST
+  TEST
+}
+
+type WordProgressDto {
+  stage: Int!
+  isReview: Boolean!
+  nextReviewAt: DateTime
+  modeStats: [ModeStatDto!]!
+}
+
+"""
+A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
+"""
+scalar DateTime
+
 type GameWord {
   word: WordEntity!
   wordLearnStatus: WordLearnStatusDto!
   similarEnWords: [String!]!
   similarPlWords: [String!]!
+  progress: WordProgressDto
+}
+
+type ScheduledWordDto {
+  word: WordEntity!
+  stage: Int!
+  nextReviewAt: DateTime
+}
+
+type SessionSummaryDto {
+  learned: [WordEntity!]!
+  struggled: [WordEntity!]!
+  scheduled: [ScheduledWordDto!]!
+  correctAnswers: Int!
+  allAnswers: Int!
+  expGained: Int!
 }
 
 type ModeProgressDto {
@@ -59,6 +102,13 @@ type LearningStatsDto {
   learnedThisYear: Int!
 }
 
+type LearningProgressDto {
+  newAvailable: Int!
+  dueToday: Int!
+  inReview: Int!
+  mastered: Int!
+}
+
 type UserDataDto {
   userId: Int!
   streak: Int!
@@ -66,12 +116,13 @@ type UserDataDto {
   learningStats: LearningStatsDto!
   expData: ExpDataDto!
   speedModeProgress: ModeProgressDto!
+  learningProgress: LearningProgressDto!
 }
 
 type Query {
   hello: String!
   wordOfTheDay: WordEntity!
-  getWords(mode: LearningMode!): [GameWord!]!
+  getWords(mode: LearningMode!, count: Int! = 20): [GameWord!]!
   getUserData: UserDataDto!
 }
 
@@ -86,7 +137,8 @@ type Mutation {
   refreshToken(refreshToken: String!): AuthPayload!
   saveWordReport(wordId: Int!, reason: String!): Boolean!
   startSession(mode: LearningMode!): Int!
-  endSession(sessionId: Int!): Boolean!
+  endSession(sessionId: Int!): SessionSummaryDto!
+  markWordKnown(sessionId: Int!, wordId: Int!): Boolean!
   saveAnswers(sessionId: Int!, answers: [GivenAnswerInput!]!): Boolean!
 }
 
@@ -108,12 +160,13 @@ input GivenAnswerInput {
   answer: String!
   learnMode: LearningSubMode!
   distractors: [String!]! = []
+  hintsUsed: Int! = 0
+  revealed: Boolean! = false
+  phase: LearningPhase
 }
 
-enum LearningSubMode {
-  BUILDING
-  DEFINITION
-  INPUT
-  PAIR
-  SPEED_TEST
+enum LearningPhase {
+  INTRO
+  PRACTICE
+  SPEED_CHECK
 }

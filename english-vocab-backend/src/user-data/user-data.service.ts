@@ -8,6 +8,7 @@ import ExpDataDto from '../user/dto/exp-data.dto';
 import ModeProgressDto from '../learn-status/dto/mode-progress.dto';
 import LearnEntry from '../learn-status/entity/learn-entry.entity';
 import { LearningMode, LearningSubMode } from '../app.types';
+import { LearningProgressService } from '../learn-status/learning-progress.service';
 import UserDataDto from '../user/dto/user-data.dto';
 import { differenceInCalendarDays } from 'date-fns';
 import LearningStatsDto from '../user/dto/learning-stats.dto';
@@ -19,15 +20,15 @@ export class UserDataService {
     private readonly userRepository: Repository<User>,
     @InjectRepository(LearnEntry)
     private readonly learnEntryRepository: Repository<LearnEntry>,
+    private readonly learningProgressService: LearningProgressService,
   ) {
     // empty
   }
 
   @OnEvent('words.learned')
   async handleWordLearnedEvent(user: User, answers: ScoredAnswer[]) {
-    // for now we will give 1exp for every correct answer
-
-    const correctAnswers = answers.filter((a) => a.correct).length;
+    // 1 XP for every correct answer given without lifebuoys.
+    const correctAnswers = answers.filter((a) => a.strong).length;
 
     await this.giveExpToUser(user, correctAnswers);
   }
@@ -41,11 +42,12 @@ export class UserDataService {
   }
 
   async getUserData(user: User): Promise<UserDataDto> {
-    const [streak, lastPlayedMode, learningStats, speedModeProgress] = await Promise.all([
+    const [streak, lastPlayedMode, learningStats, speedModeProgress, learningProgress] = await Promise.all([
       this.getUserStreak(user),
       this.getLastPlayedMode(user),
       this.getLearningStats(user),
       this.getUserProgress(LearningSubMode.SPEED_TEST, user),
+      this.learningProgressService.getLearningProgress(user),
     ]);
 
     return {
@@ -54,6 +56,7 @@ export class UserDataService {
       lastPlayedMode,
       learningStats,
       speedModeProgress,
+      learningProgress,
       expData: this.getExpData(user.exp),
     };
   }

@@ -1,7 +1,7 @@
 import {createContext, ReactNode, useCallback, useContext, useEffect, useState} from "react";
 import {usePreferences} from "@/context/PreferencesContext";
 import {useUserDataStore} from "@/hooks/store/userDataStore";
-import {GameStage, ProgressData, useGlobalLearningContext, WordType} from "@/context/GlobalLearningContext";
+import {GameStage, ProgressData, toQuestion, useGlobalLearningContext, WordType} from "@/context/GlobalLearningContext";
 import {useReportContext} from "@/context/ReportContext";
 import {ANSWER_TIME, DIFFICULTY_PREFERENCE_KEY, toDifficulty} from "@/constants/speedMode";
 
@@ -70,7 +70,7 @@ export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
   }, [])
 
   const record = useCallback((word: WordType, answer: string) => {
-    const correct = recordAnswer(word, answer, "SPEED_TEST")
+    const correct = recordAnswer(toQuestion(word), answer, "SPEED_TEST")
     userData.set({
       speedModeProgress: {
         ...userData.speedModeProgress,

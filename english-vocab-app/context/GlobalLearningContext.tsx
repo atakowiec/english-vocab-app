@@ -3,15 +3,19 @@ import {AppState} from "react-native";
 import {useLazyQuery, useMutation} from "@apollo/client/react";
 import {
   EndSessionDocument,
+  EndSessionMutation,
   GetWordsDocument,
   GetWordsQuery,
   GivenAnswerInput,
   LearningMode,
+  LearningPhase,
   LearningSubMode,
+  MarkWordKnownDocument,
   SaveAnswersDocument,
   StartSessionDocument
 } from "@/graphql/gql-generated";
 import {normalizeAnswer} from "@/constants/speedMode";
+import {levenshtein} from "@/utils/utils";
 
 export type GameStage = "counting" | "answering" | "show_answer" | "explaination_fade_in" | "swipe_next"
 export type ProgressData = { target: number, duration: number, stopped?: boolean }
@@ -27,11 +31,46 @@ export type WordType = GetWordsQuery["getWords"][0] & {
   language: "en" | "pl"
 }
 
-type AnswerOptions = {
-  /** What the user was shown; defaults to the word's `wordText`. */
-  prompt?: string
-  /** Wrong options shown next to the correct one; defaults to the word's other `answers`. */
-  distractors?: string[]
+export type SessionSummary = EndSessionMutation["endSession"]
+
+/** One question as it is saved: what was shown and what the right answer was. */
+export type Question = {
+  /** Unique per question in the session; an answer is recorded at most once per key. */
+  key: number
+  wordId: number
+  prompt: string
+  correctAnswer: string
+  /** Wrong options shown next to the correct one (empty for typed answers). */
+  distractors: string[]
+}
+
+export type AnswerOptions = {
+  hintsUsed?: number
+  revealed?: boolean
+  phase?: LearningPhase
+}
+
+/** Typed answers (Input mode) allow this many typos, the same as the server. */
+export const INPUT_MAX_TYPOS = 2
+
+/** Client-side guess of what the server will decide, for instant feedback. */
+export function isAnswerCorrect(question: Pick<Question, "correctAnswer">, answer: string, learnMode: LearningSubMode, revealed = false): boolean {
+  if (revealed) return false
+  const given = normalizeAnswer(answer)
+  const target = normalizeAnswer(question.correctAnswer)
+  if (learnMode === "INPUT") return given.length > 0 && levenshtein(given, target) <= INPUT_MAX_TYPOS
+  return given === target
+}
+
+/** The question a queued Speed Test word stands for. */
+export function toQuestion(word: WordType): Question {
+  return {
+    key: word.questionKey,
+    wordId: word.word.id,
+    prompt: word.wordText,
+    correctAnswer: word.correctAnswer ?? "",
+    distractors: word.answers.filter(option => option !== word.correctAnswer),
+  }
 }
 
 export type GlobalLearningContextType = {
@@ -52,16 +91,20 @@ export type GlobalLearningContextType = {
   setSelectedAnswer: (questionKey: number, answer: string) => void;
 
   /** Starts a server session of the given mode with a fresh queue. Resolves false if it failed. */
-  startSession: (mode: LearnMode) => Promise<boolean>;
-  /** Saves what is left and ends the session on the server. */
-  finishSession: () => Promise<void>;
+  startSession: (mode: LearnMode, options?: { count?: number }) => Promise<boolean>;
+  /** Saves what is left and ends the session on the server; resolves with the recap (null if it failed). */
+  finishSession: () => Promise<SessionSummary | null>;
+  /** "I already know this" for a new word in the current learning session. */
+  markWordKnown: (wordId: number) => Promise<void>;
+  /** A fresh question key for questions built outside the word queue. */
+  newQuestionKey: () => number;
   /** Saves pending answers now (e.g. when leaving a screen); the session stays open. */
   flushAnswers: () => Promise<void>;
   /**
    * Queues an answer for saving (the server decides if it is correct) and returns the
    * client-side guess for immediate feedback. Each question is recorded at most once.
    */
-  recordAnswer: (word: WordType, answer: string, learnMode: LearningSubMode, options?: AnswerOptions) => boolean;
+  recordAnswer: (question: Question, answer: string, learnMode: LearningSubMode, options?: AnswerOptions) => boolean;
   score: { correct: number; total: number };
 }
 
@@ -93,6 +136,7 @@ const GlobalLearningContext = createContext<GlobalLearningContextType | undefine
 export default function GlobalLearningContextProvider({children}: { children: ReactNode }) {
   const [mode, setMode] = useState<LearnMode>("LEARNING")
   const modeRef = useRef<LearnMode>("LEARNING")
+  const countRef = useRef<number | undefined>(undefined)
   const [stage, setStage] = useState<GameStage>("counting")
   const [progressData, setProgressData] = useState<ProgressData>({target: 0, duration: 5000})
   const [answerTime, setAnswerTime] = useState(0)
@@ -119,6 +163,7 @@ export default function GlobalLearningContextProvider({children}: { children: Re
   const [startSessionMutation] = useMutation(StartSessionDocument)
   const [endSessionMutation] = useMutation(EndSessionDocument)
   const [saveAnswersMutation] = useMutation(SaveAnswersDocument)
+  const [markWordKnownMutation] = useMutation(MarkWordKnownDocument)
 
   const sendAnswers = useCallback(async () => {
     if (inFlightRef.current) await inFlightRef.current;
@@ -150,7 +195,7 @@ export default function GlobalLearningContextProvider({children}: { children: Re
     setLoadError(false);
 
     try {
-      const result = await fetchWordsQuery({variables: {mode: modeRef.current}});
+      const result = await fetchWordsQuery({variables: {mode: modeRef.current, count: countRef.current}});
       if (!result.data?.getWords) {
         throw result.error ?? new Error("No words returned");
       }
@@ -183,24 +228,41 @@ export default function GlobalLearningContextProvider({children}: { children: Re
     }
   }, [fetchWordsQuery]);
 
-  const finishSession = useCallback(async () => {
+  const finishSession = useCallback(async (): Promise<SessionSummary | null> => {
     const sessionId = sessionIdRef.current;
     sessionIdRef.current = null;
     await sendAnswers();
-    if (sessionId === null) return;
+    if (sessionId === null) return null;
 
     try {
-      await endSessionMutation({variables: {sessionId}});
+      const result = await endSessionMutation({variables: {sessionId}});
+      if (result.error) throw result.error;
+      return result.data?.endSession ?? null;
     } catch (error) {
-      // Not critical: the server ends it anyway when the next session starts.
+      // Not critical: the server evaluates it anyway when the next session starts.
       console.error("Could not end the learning session:", error);
+      return null;
     }
   }, [sendAnswers, endSessionMutation]);
 
-  const startSession = useCallback(async (newMode: LearnMode) => {
+  const markWordKnown = useCallback(async (wordId: number) => {
+    const sessionId = sessionIdRef.current;
+    if (sessionId === null) return;
+    try {
+      const result = await markWordKnownMutation({variables: {sessionId, wordId}});
+      if (result.error) throw result.error;
+    } catch (error) {
+      console.error("Could not mark the word as known:", error);
+    }
+  }, [markWordKnownMutation]);
+
+  const newQuestionKey = useCallback(() => questionKeyRef.current++, []);
+
+  const startSession = useCallback(async (newMode: LearnMode, options: { count?: number } = {}) => {
     if (sessionIdRef.current !== null) void finishSession();
 
     modeRef.current = newMode;
+    countRef.current = options.count;
     setMode(newMode);
     setStage("counting");
     setWordsQueue([]);
@@ -224,20 +286,23 @@ export default function GlobalLearningContextProvider({children}: { children: Re
     return true;
   }, [finishSession, startSessionMutation, fetchNextWords]);
 
-  const recordAnswer = useCallback((word: WordType, answer: string, learnMode: LearningSubMode, options: AnswerOptions = {}) => {
-    const correct = normalizeAnswer(answer) === normalizeAnswer(word.correctAnswer);
+  const recordAnswer = useCallback((question: Question, answer: string, learnMode: LearningSubMode, options: AnswerOptions = {}) => {
+    const correct = isAnswerCorrect(question, answer, learnMode, options.revealed);
     const sessionId = sessionIdRef.current;
-    if (sessionId === null || recordedQuestionsRef.current.has(word.questionKey)) return correct;
-    recordedQuestionsRef.current.add(word.questionKey);
+    if (sessionId === null || recordedQuestionsRef.current.has(question.key)) return correct;
+    recordedQuestionsRef.current.add(question.key);
 
     const pending = pendingRef.current.get(sessionId) ?? [];
     pending.push({
-      word_id: word.word.id,
+      word_id: question.wordId,
       questionIndex: scoreRef.current.total,
-      prompt: options.prompt ?? word.wordText,
+      prompt: question.prompt,
       answer,
       learnMode,
-      distractors: options.distractors ?? word.answers.filter(option => option !== word.correctAnswer),
+      distractors: question.distractors.slice(0, 10),
+      hintsUsed: options.hintsUsed ?? 0,
+      revealed: options.revealed ?? false,
+      phase: options.phase ?? null,
     });
     pendingRef.current.set(sessionId, pending);
 
@@ -289,6 +354,8 @@ export default function GlobalLearningContextProvider({children}: { children: Re
       setSelectedAnswer,
       startSession,
       finishSession,
+      markWordKnown,
+      newQuestionKey,
       flushAnswers: sendAnswers,
       recordAnswer,
       score,

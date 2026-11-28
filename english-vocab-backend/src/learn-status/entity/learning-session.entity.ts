@@ -2,6 +2,7 @@ import { Column, Entity, Index, JoinColumn, ManyToOne, OneToMany, PrimaryGenerat
 import { User } from '../../user/user.entity';
 import LearnEntry from './learn-entry.entity';
 import { LearningMode } from '../../app.types';
+import type { SessionSummary } from '../learning-progress.types';
 
 /**
  * A single "opening" of a learning mode by a user. Answers are saved against a session.
@@ -24,6 +25,18 @@ export default class LearningSession {
 
   @Column()
   active: boolean;
+
+  /** Word progress was updated from this session's answers (runs once). */
+  @Column({ default: false })
+  evaluated: boolean;
+
+  /** New words the user marked as "I already know this" during the session. */
+  @Column('json', { nullable: true })
+  knownWordIds: number[] | null;
+
+  /** Result of the evaluation, returned again if `endSession` is repeated. */
+  @Column('json', { nullable: true })
+  summary: SessionSummary | null;
 
   @OneToMany(() => LearnEntry, (entry) => entry.session)
   learnEntries: LearnEntry[];

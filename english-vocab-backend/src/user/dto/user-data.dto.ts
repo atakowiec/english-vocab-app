@@ -2,6 +2,7 @@ import { Field, Int, ObjectType } from '@nestjs/graphql';
 import ModeProgressDto from '../../learn-status/dto/mode-progress.dto';
 import ExpDataDto from './exp-data.dto';
 import LearningStatsDto from './learning-stats.dto';
+import LearningProgressDto from '../../learn-status/dto/learning-progress.dto';
 import { LearningMode } from '../../app.types';
 
 /**
@@ -27,4 +28,7 @@ export default class UserDataDto {
 
   @Field(() => ModeProgressDto)
   speedModeProgress: ModeProgressDto;
+
+  @Field(() => LearningProgressDto)
+  learningProgress: LearningProgressDto;
 }
