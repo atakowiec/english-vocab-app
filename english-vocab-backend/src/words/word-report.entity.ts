@@ -1,5 +1,5 @@
 import { Column, CreateDateColumn, Entity, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
-import { Field, ObjectType } from '@nestjs/graphql';
+import { Field, Int, ObjectType } from '@nestjs/graphql';
 import WordEntity from './word.entity';
 import { User } from '../user/user.entity';
 
@@ -7,7 +7,7 @@ import { User } from '../user/user.entity';
 @Entity({ name: 'word_report' })
 export class WordReport {
   @PrimaryGeneratedColumn()
-  @Field()
+  @Field(() => Int)
   id: number;
 
   @ManyToOne(() => WordEntity, { nullable: false, onDelete: 'CASCADE' })

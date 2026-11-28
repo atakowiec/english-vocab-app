@@ -40,89 +40,89 @@ export class UserDataService {
   }
 
   async getUserData(user: User): Promise<UserDataDto> {
+    const [streak, lastPlayedMode, learningStats, speedModeProgress] = await Promise.all([
+      this.getUserStreak(user),
+      this.getLastPlayedMode(user),
+      this.getLearningStats(user),
+      this.getUserProgress('SPEED_MODE', user),
+    ]);
+
     return {
       userId: user.id,
-      streak: await this.getUserStreak(user),
-      lastPlayedMode: await this.getLastPlayedMode(user),
-      learningStats: await this.getLearningStats(user),
-      speedModeProgress: await this.getUserProgress('SPEED_MODE', user),
+      streak,
+      lastPlayedMode,
+      learningStats,
+      speedModeProgress,
       expData: this.getExpData(user.exp),
     };
   }
 
+  /**
+   * Number of different words answered correctly today / this week (ISO week, Monday start) /
+   * this month / this year. Repeating the same word does not count twice. One query.
+   */
   async getLearningStats(user: User): Promise<LearningStatsDto> {
-    const baseQuery = this.learnEntryRepository
+    const raw = await this.learnEntryRepository
       .createQueryBuilder('entry')
+      .select('COUNT(DISTINCT CASE WHEN DATE(entry.date) = CURDATE() THEN entry.wordId END)', 'learnedToday')
+      .addSelect(
+        'COUNT(DISTINCT CASE WHEN YEARWEEK(entry.date, 3) = YEARWEEK(CURDATE(), 3) THEN entry.wordId END)',
+        'learnedThisWeek',
+      )
+      .addSelect(
+        'COUNT(DISTINCT CASE WHEN entry.date >= CURDATE() - INTERVAL (DAYOFMONTH(CURDATE()) - 1) DAY THEN entry.wordId END)',
+        'learnedThisMonth',
+      )
+      .addSelect(
+        'COUNT(DISTINCT CASE WHEN entry.date >= MAKEDATE(YEAR(CURDATE()), 1) THEN entry.wordId END)',
+        'learnedThisYear',
+      )
       .where('entry.userId = :userId', { userId: user.id })
-      .andWhere('correct = 1');
-
-    const learnedToday = await baseQuery.clone().andWhere('DATE(entry.date) = DATE(NOW())').getCount();
-
-    const learnedThisWeek = await baseQuery
-      .clone()
-      .andWhere('WEEK(entry.date) = WEEK(NOW())')
-      .andWhere('YEAR(entry.date) = YEAR(NOW())')
-      .getCount();
-
-    const learnedThisMonth = await baseQuery
-      .clone()
-      .andWhere('MONTH(entry.date) = MONTH(NOW())')
-      .andWhere('YEAR(entry.date) = YEAR(NOW())')
-      .getCount();
-
-    const learnedThisYear = await baseQuery.clone().andWhere('YEAR(entry.date) = YEAR(NOW())').getCount();
+      .andWhere('entry.correct = 1')
+      // Only this year's rows are needed (minus a week: an ISO week can start in December).
+      .andWhere('entry.date >= MAKEDATE(YEAR(CURDATE()), 1) - INTERVAL 7 DAY')
+      .getRawOne<Record<keyof LearningStatsDto, string | number | null>>();
 
     return {
-      learnedThisMonth,
-      learnedThisWeek,
-      learnedThisYear,
-      learnedToday
+      learnedToday: Number(raw?.learnedToday ?? 0),
+      learnedThisWeek: Number(raw?.learnedThisWeek ?? 0),
+      learnedThisMonth: Number(raw?.learnedThisMonth ?? 0),
+      learnedThisYear: Number(raw?.learnedThisYear ?? 0),
     };
   }
 
   async getLastPlayedMode(user: User): Promise<LearnMode | null> {
-    const lastEntry = await this.learnEntryRepository.findOne({
-      where: { user: { id: user.id } },
-      order: { date: 'DESC' },
-    });
-    if (!lastEntry) {
-      return null;
-    }
-    return lastEntry.mode as LearnMode;
+    const last = await this.learnEntryRepository
+      .createQueryBuilder('entry')
+      .select('entry.mode', 'mode')
+      .where('entry.userId = :userId', { userId: user.id })
+      .orderBy('entry.date', 'DESC')
+      .addOrderBy('entry.id', 'DESC')
+      .limit(1)
+      .getRawOne<{ mode: string }>();
+
+    return (last?.mode as LearnMode | undefined) ?? null;
   }
 
+  /** Consecutive days (ending today or yesterday) with at least one answer. */
   async getUserStreak(user: User): Promise<number> {
-    // 1. Fetch all distinct dates (only date, no time)
     const rawDates = await this.learnEntryRepository
       .createQueryBuilder('entry')
-      .select('DATE(entry.date)', 'date') // convert timestamp → date
+      .select('DISTINCT DATE(entry.date)', 'day')
       .where('entry.userId = :userId', { userId: user.id })
-      .orderBy('date', 'DESC')
-      .getRawMany<{ date: string }>();
+      .orderBy('day', 'DESC')
+      .getRawMany<{ day: string | Date }>();
 
-    const dates = rawDates.map((d) => new Date(d.date));
+    const dates = rawDates.map((row) => toLocalDay(row.day));
     if (dates.length === 0) return 0;
 
-    // 2. Initialize
+    // If there was no activity today or yesterday, there is no active streak.
+    if (differenceInCalendarDays(new Date(), dates[0]) > 1) return 0;
+
     let streak = 1;
-    let prevDate = dates[0];
-    const today = new Date();
-
-    // 3. If no activity today, allow streak to end on yesterday
-    if (differenceInCalendarDays(today, prevDate) > 1) {
-      // last activity was before yesterday → no active streak
-      return 0;
-    }
-
-    // 4. Count consecutive days
     for (let i = 1; i < dates.length; i++) {
-      const diff = differenceInCalendarDays(prevDate, dates[i]);
-      if (diff === 1) {
-        streak++;
-        prevDate = dates[i];
-      } else if (diff > 1) {
-        break; // gap -> streak ends
-      }
+      if (differenceInCalendarDays(dates[i - 1], dates[i]) !== 1) break;
+      streak++;
     }
 
     return streak;
@@ -147,45 +147,52 @@ export class UserDataService {
   }
 
   async getUserProgress(learnMode: LearnMode, user: User): Promise<ModeProgressDto> {
-    const allAnswers = await this.learnEntryRepository.find({
-      where: {
-        user: { id: user.id },
-        mode: learnMode,
-      },
-    });
+    const [totals, streak] = await Promise.all([
+      this.learnEntryRepository
+        .createQueryBuilder('entry')
+        .select('COUNT(*)', 'allAnswers')
+        .addSelect('COALESCE(SUM(CASE WHEN entry.correct THEN 1 ELSE 0 END), 0)', 'correctAnswers')
+        .where('entry.userId = :userId', { userId: user.id })
+        .andWhere('entry.mode = :mode', { mode: learnMode })
+        .getRawOne<{ allAnswers: string | number; correctAnswers: string | number }>(),
+      this.getStreak(learnMode, user),
+    ]);
 
     return {
-      streak: await this.getStreak(learnMode, user),
-      allAnswers: allAnswers.length,
-      correctAnswers: allAnswers.filter((a) => a.correct).length,
+      streak,
+      allAnswers: Number(totals?.allAnswers ?? 0),
+      correctAnswers: Number(totals?.correctAnswers ?? 0),
     };
   }
 
+  /**
+   * Correct answers in a row in this mode: the answers given after the latest wrong one.
+   * Answers are inserted in the order they were given (dates are set by the server), so the
+   * auto-increment id gives that order.
+   */
   async getStreak(learnMode: LearnMode, user: User): Promise<number> {
-    // Note: Do not limit selected columns when ordering by other fields.
-    // TypeORM on MySQL may generate a DISTINCT subquery that expects id/date
-    // to be present; selecting only 'correct' causes Unknown column errors.
-    const entries = await this.learnEntryRepository.find({
-      where: {
-        user: { id: user.id },
-        mode: learnMode,
-      },
-      order: {
-        date: 'DESC',
-      },
-      // select: ['correct'], // removed to avoid MySQL DISTINCT alias issue
-      take: 100,
-    });
+    const lastWrong = this.learnEntryRepository
+      .createQueryBuilder('wrong')
+      .select('COALESCE(MAX(wrong.id), 0)')
+      .where('wrong.userId = :userId')
+      .andWhere('wrong.mode = :mode')
+      .andWhere('wrong.correct = 0');
 
-    let streak = 0;
-    for (const entry of entries) {
-      if (entry.correct) {
-        streak++;
-      } else {
-        break;
-      }
-    }
+    const raw = await this.learnEntryRepository
+      .createQueryBuilder('entry')
+      .select('COUNT(*)', 'streak')
+      .where('entry.userId = :userId', { userId: user.id })
+      .andWhere('entry.mode = :mode', { mode: learnMode })
+      .andWhere(`entry.id > (${lastWrong.getQuery()})`)
+      .getRawOne<{ streak: string | number }>();
 
-    return streak;
+    return Number(raw?.streak ?? 0);
   }
+}
+
+/** MySQL DATE values arrive as a Date (local midnight) or a "YYYY-MM-DD" string; both -> local midnight. */
+function toLocalDay(value: string | Date): Date {
+  if (value instanceof Date) return value;
+  const [year, month, day] = value.slice(0, 10).split('-').map(Number);
+  return new Date(year, month - 1, day);
 }

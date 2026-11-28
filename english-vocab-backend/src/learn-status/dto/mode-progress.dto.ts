@@ -1,13 +1,13 @@
-import { Field, ObjectType } from '@nestjs/graphql';
+import { Field, Int, ObjectType } from '@nestjs/graphql';
 
 @ObjectType()
 export default class ModeProgressDto {
-  @Field()
+  @Field(() => Int)
   streak: number;
 
-  @Field()
+  @Field(() => Int)
   correctAnswers: number;
 
-  @Field()
+  @Field(() => Int)
   allAnswers: number;
 }

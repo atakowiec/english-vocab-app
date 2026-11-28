@@ -33,7 +33,8 @@ export class AuthResolver {
     return await this.authService.login(user);
   }
 
-  @Query(() => AuthPayload)
+  // A mutation: it issues new tokens (it changes state), and queries can be cached or sent via GET.
+  @Mutation(() => AuthPayload)
   @Throttle({ default: { limit: 20, ttl: ONE_MINUTE } })
   async refreshToken(@Args('refreshToken') refreshToken: string): Promise<AuthPayload> {
     return this.authService.verifyRefreshToken(refreshToken);

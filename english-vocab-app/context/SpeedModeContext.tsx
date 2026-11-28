@@ -6,11 +6,12 @@ import ReportModal from "@/components/speed-mode/ReportModal";
 import Toast from "react-native-toast-message";
 import {
   GetNextWordsQuery,
+  GetNextWordsDocument,
   GivenAnswerInput,
-  useGetNextWordsLazyQuery,
-  useReportWordMutation,
-  useSaveAnswersMutation
+  ReportWordDocument,
+  SaveAnswersDocument
 } from "@/graphql/gql-generated";
+import { useLazyQuery, useMutation } from "@apollo/client/react";
 import { ANSWER_TIME, DIFFICULTY_PREFERENCE_KEY, normalizeAnswer, toDifficulty } from "@/constants/speedMode";
 
 type GameStage = "counting" | "answering" | "show_answer" | "explaination_fade_in" | "swipe_next"
@@ -86,7 +87,7 @@ export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
   const sessionIdRef = useRef(`${Date.now()}-${Math.random().toString(36).slice(2)}`)
   const [sessionComplete, setSessionComplete] = useState(false)
   const userData = useUserDataStore()
-  const [reportWord] = useReportWordMutation()
+  const [reportWord] = useMutation(ReportWordDocument)
   const [reportVisible, setReportVisible] = useState(false)
 
   const [wordsQueue, setWordsQueue] = useState<WordType[]>([])
@@ -94,10 +95,10 @@ export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
   useEffect(() => {
     wordsQueueRef.current = wordsQueue
   }, [wordsQueue])
-  const [fetchWordsQuery] = useGetNextWordsLazyQuery({
+  const [fetchWordsQuery] = useLazyQuery(GetNextWordsDocument, {
     fetchPolicy: "network-only",
   })
-  const [saveAnswers] = useSaveAnswersMutation({fetchPolicy: "network-only"})
+  const [saveAnswers] = useMutation(SaveAnswersDocument)
 
   const sendAnswers = useCallback(async () => {
     if (inFlightRef.current) await inFlightRef.current;

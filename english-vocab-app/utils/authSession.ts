@@ -1,12 +1,12 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { print } from "graphql";
-import { RefreshTokenDocument, RefreshTokenQuery } from "@/graphql/gql-generated";
+import { RefreshTokenDocument, RefreshTokenMutation } from "@/graphql/gql-generated";
 import { getToken, removeToken, saveToken } from "@/utils/tokenStorage";
 import { API_URL } from "@/constants/api";
 
 export const ACCESS_TOKEN_KEY = "access_token";
 
-export type Session = RefreshTokenQuery["refreshToken"];
+export type Session = RefreshTokenMutation["refreshToken"];
 export type RefreshResult =
   | { status: "ok"; session: Session }
   // The server rejected the refresh token: the user has to log in again.
@@ -56,7 +56,7 @@ async function doRefresh(): Promise<RefreshResult> {
   const refreshToken = await getToken();
   if (!refreshToken) return { status: "expired" };
 
-  let body: { data?: Partial<RefreshTokenQuery> | null; errors?: { extensions?: { code?: string } }[] };
+  let body: { data?: Partial<RefreshTokenMutation> | null; errors?: { extensions?: { code?: string } }[] };
   try {
     const response = await fetch(API_URL, {
       method: "POST",

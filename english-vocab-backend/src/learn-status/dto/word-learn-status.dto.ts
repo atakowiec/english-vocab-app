@@ -1,13 +1,13 @@
-import { Field, ObjectType } from '@nestjs/graphql';
+import { Field, Int, ObjectType } from '@nestjs/graphql';
 
 @ObjectType()
 export default class WordLearnStatusDto {
-  @Field()
+  @Field(() => Int)
   allAnswers: number;
 
-  @Field()
+  @Field(() => Int)
   correctAnswers: number;
 
-  @Field()
+  @Field(() => Int)
   incorrectAnswers: number;
 }

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User } from '../user/user.entity';
@@ -11,11 +11,6 @@ import { AuthPayload } from './dto/auth-payload.dto';
 import { AppEnv } from '../config/env.validation';
 import { ACCESS_TOKEN_TTL, JWT_ALGORITHM, REFRESH_TOKEN_TTL, RefreshTokenPayload } from './token.types';
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const NAME_PATTERN = /^[\p{L}\p{N}_.-]+$/u;
-const PASSWORD_MIN_LENGTH = 6;
-/** bcrypt silently ignores everything after 72 bytes, so longer passwords give a false sense of security. */
-const PASSWORD_MAX_BYTES = 72;
 /**
  * Compared against when the email does not exist, so a failed login takes the same time
  * whether or not the account exists (prevents user enumeration through response timing).
@@ -44,20 +39,8 @@ export class AuthService {
     const name = (input.name ?? '').trim();
     const password = input.password ?? '';
 
-    const validationErrors: RegisterErrors = {};
-    if (!EMAIL_PATTERN.test(email) || email.length > 254) validationErrors.email = 'Invalid email address';
-    if (name.length < 3 || name.length > 32) {
-      validationErrors.name = 'Username must be between 3 and 32 characters long';
-    } else if (!NAME_PATTERN.test(name)) {
-      validationErrors.name = 'Username can only contain letters, digits, "_", "." and "-"';
-    }
-    if (password.length < PASSWORD_MIN_LENGTH) {
-      validationErrors.password = `Password must be at least ${PASSWORD_MIN_LENGTH} characters long`;
-    } else if (Buffer.byteLength(password, 'utf8') > PASSWORD_MAX_BYTES) {
-      validationErrors.password = `Password must be at most ${PASSWORD_MAX_BYTES} bytes long`;
-    }
-    if (Object.keys(validationErrors).length) throw new BadRequestException(validationErrors);
-
+    // Format rules (email, name, password length) are checked by RegisterInput's class-validator
+    // decorators in the global ValidationPipe; this method only deals with uniqueness.
     this.logger.log(`Register attempt: name=${name}`);
     const conflictErrors: RegisterErrors = {};
     if (await this.usersRepo.findOne({ where: { email } })) {

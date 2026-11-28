@@ -3,12 +3,13 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository, SelectQueryBuilder } from 'typeorm';
 import { BadRequestException, HttpException, Logger } from '@nestjs/common';
 import WordEntity from './word.entity';
-import { MAX_REPORTS_PER_USER_PER_DAY, REPORTS_NEEDED_TO_BAN, WordsService } from './words.service';
+import { MAX_REPORTS_PER_USER_PER_DAY, REPORTS_NEEDED_TO_BAN, WORD_POOL_TTL_MS, WordsService } from './words.service';
 import { WordReport } from './word-report.entity';
 
 describe('WordsService', () => {
   let service: WordsService;
   let repository: jest.Mocked<Repository<WordEntity>>;
+  let reportRepository: jest.Mocked<Repository<WordReport>>;
 
   beforeEach(async () => {
     const repositoryMock: Partial<jest.Mocked<Repository<WordEntity>>> = {
@@ -29,13 +30,14 @@ describe('WordsService', () => {
         },
         {
           provide: getRepositoryToken(WordReport),
-          useValue: {},
+          useValue: { createQueryBuilder: jest.fn() },
         },
       ],
     }).compile();
 
     service = module.get<WordsService>(WordsService);
     repository = module.get(getRepositoryToken(WordEntity));
+    reportRepository = module.get(getRepositoryToken(WordReport));
   });
 
   it('should be defined', () => {
@@ -76,68 +78,77 @@ describe('WordsService', () => {
     return qb as jest.Mocked<SelectQueryBuilder<WordEntity>>;
   }
 
-  it('findSimilarEnWords() excludes correct answers, NULL-safe filters and unique texts', async () => {
-    const word = { id: 123, word_en: 'apple', word_pl: 'jablko', base_word_en: 'apple', type: 'noun' } as WordEntity;
-    const qb = mockQb();
-    qb.getMany.mockResolvedValue([
-      { id: 2, word_en: 'maple' },
-      { id: 3, word_en: 'Maple ' }, // duplicate text (case/whitespace)
-      { id: 4, word_en: 'ample' },
-      { id: 5, word_en: 'angle' },
-    ] as any);
+  describe('getNextWords', () => {
+    const poolRows = [
+      { id: 1, word_en: 'cat', word_pl: 'kot', base_word_en: 'cat', type: 'noun' },
+      { id: 2, word_en: 'dog', word_pl: 'pies', base_word_en: 'dog', type: 'noun' },
+      { id: 3, word_en: 'cow', word_pl: 'krowa', base_word_en: 'cow', type: 'noun' },
+      { id: 4, word_en: 'pig', word_pl: 'świnia', base_word_en: 'pig', type: 'noun' },
+      { id: 5, word_en: 'hen', word_pl: 'kura', base_word_en: 'hen', type: 'noun' },
+    ];
+    let reportQb: any;
+    let countQb: any;
+    let poolQb: any;
 
-    const result = await service.findSimilarEnWords(word);
-
-    expect(qb.where).toHaveBeenCalledWith('word.id != :id', { id: 123 });
-    expect(qb.andWhere).toHaveBeenCalledWith('word.banned = false');
-    expect(qb.andWhere).toHaveBeenCalledWith('LOWER(TRIM(word.word_en)) != LOWER(TRIM(:answer))', { answer: 'apple' });
-    // an English word with the same Polish translation would also be a correct answer
-    expect(qb.andWhere).toHaveBeenCalledWith('LOWER(TRIM(word.word_pl)) != LOWER(TRIM(:prompt))', { prompt: 'jablko' });
-    expect(qb.andWhere).toHaveBeenCalledWith('CHAR_LENGTH(word.word_en) BETWEEN :length_min AND :length_max', {
-      length_min: 4,
-      length_max: 6,
+    beforeEach(() => {
+      poolQb = { select: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), getMany: jest.fn().mockResolvedValue(poolRows) };
+      reportQb = {
+        select: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getRawMany: jest.fn().mockResolvedValue([{ wordId: '5' }]),
+      };
+      countQb = {
+        select: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        groupBy: jest.fn().mockReturnThis(),
+        getRawMany: jest.fn().mockResolvedValue([{ wordId: '1', allAnswers: '4', correctAnswers: '3' }]),
+      };
+      (repository.createQueryBuilder as jest.Mock).mockReturnValue(poolQb);
+      (reportRepository.createQueryBuilder as jest.Mock).mockReturnValue(reportQb);
+      (repository.manager as any).createQueryBuilder = jest.fn().mockReturnValue(countQb);
+      (repository.find as jest.Mock).mockImplementation(async ({ where }) =>
+        poolRows.filter((w) => (where.id.value as number[]).includes(w.id)).map((w) => ({ ...w, examples: [], tags: [] })),
+      );
     });
-    expect(qb.andWhere).toHaveBeenCalledWith('(word.base_word_en IS NULL OR word.base_word_en != :baseWord)', {
-      baseWord: 'apple',
+
+    it('uses the cached pool: no ORDER BY RAND(), 3 small queries per call', async () => {
+      const result = await service.getNextWords('SPEED_MODE', { id: 9 } as any);
+
+      const ids = result.map((r) => r.word.id).sort();
+      expect(ids).toEqual([1, 2, 3, 4]); // 5 was reported by this user
+      expect(poolQb.getMany).toHaveBeenCalledTimes(1);
+      expect(repository.find).toHaveBeenCalledTimes(1);
+      expect(countQb.getRawMany).toHaveBeenCalledTimes(1);
+      expect(reportQb.getRawMany).toHaveBeenCalledTimes(1);
+
+      const cat = result.find((r) => r.word.id === 1)!;
+      expect(cat.wordLearnStatus).toEqual({ allAnswers: 4, correctAnswers: 3, incorrectAnswers: 1 });
+      expect(cat.similarPlWords).toHaveLength(3);
+      expect(cat.similarPlWords).not.toContain('kot');
+
+      // a second call within the TTL does not reload the pool
+      await service.getNextWords('SPEED_MODE', { id: 9 } as any);
+      expect(poolQb.getMany).toHaveBeenCalledTimes(1);
     });
-    expect(qb.andWhere).toHaveBeenCalledWith('word.type = :type', { type: 'noun' });
-    expect(result.map((w) => w.id)).toEqual([2, 4, 5]);
-  });
 
-  it('findSimilarPlWords() skips base word/type filters when they are NULL and falls back to any words', async () => {
-    const word = { id: 1, word_en: 'cat', word_pl: 'kot', base_word_en: null, type: null } as any as WordEntity;
-    const qb = mockQb();
-    qb.getMany
-      .mockResolvedValueOnce([{ id: 5, word_pl: 'pies' }] as any)
-      .mockResolvedValueOnce([{ id: 5, word_pl: 'pies' }, { id: 6, word_pl: 'krowa' }, { id: 7, word_pl: 'koń' }] as any);
+    it('reloads the pool after invalidation and after the TTL', async () => {
+      await service.getWordPool();
+      service.invalidateWordPool();
+      await service.getWordPool();
+      expect(poolQb.getMany).toHaveBeenCalledTimes(2);
 
-    const result = await service.findSimilarPlWords(word);
+      jest.useFakeTimers().setSystemTime(Date.now() + WORD_POOL_TTL_MS + 1);
+      await service.getWordPool();
+      expect(poolQb.getMany).toHaveBeenCalledTimes(3);
+      jest.useRealTimers();
+    });
 
-    const filters = qb.andWhere.mock.calls.map((call) => call[0]);
-    expect(filters).not.toContain('(word.base_word_en IS NULL OR word.base_word_en != :baseWord)');
-    expect(filters).not.toContain('word.type = :type');
-    expect(result.map((w) => w.word_pl)).toEqual(['pies', 'krowa', 'koń']);
-  });
-
-  it('getNextWords() picks 20 random ids without joins, then loads them with learn statuses', async () => {
-    const idQb = { ...mockQb(), select: jest.fn().mockReturnThis(), getRawMany: jest.fn() } as any;
-    const loadQb = { ...mockQb(), leftJoinAndSelect: jest.fn().mockReturnThis(), whereInIds: jest.fn().mockReturnThis() } as any;
-    (repository.createQueryBuilder as jest.Mock).mockReturnValueOnce(idQb).mockReturnValueOnce(loadQb);
-    idQb.getRawMany.mockResolvedValue([{ id: '2' }, { id: '1' }]);
-    loadQb.getMany.mockResolvedValue([
-      { id: 1, word_en: 'cat', word_pl: 'kot', learnStatuses: [{ correct: true }, { correct: false }] },
-      { id: 2, word_en: 'dog', word_pl: 'pies', learnStatuses: [] },
-    ]);
-    jest.spyOn(service, 'findSimilarEnWords').mockResolvedValue([]);
-    jest.spyOn(service, 'findSimilarPlWords').mockResolvedValue([]);
-
-    const result = await service.getNextWords('SPEED_MODE', { id: 9 } as any);
-
-    expect(idQb.limit).toHaveBeenCalledWith(20);
-    expect(idQb.leftJoinAndSelect).toBeUndefined();
-    expect(loadQb.whereInIds).toHaveBeenCalledWith([2, 1]);
-    expect(result.map((r) => r.word.id)).toEqual([2, 1]); // random order kept
-    expect(result[1].wordLearnStatus).toEqual({ allAnswers: 2, correctAnswers: 1, incorrectAnswers: 1 });
+    it('concurrent calls share a single pool load', async () => {
+      await Promise.all([service.getWordPool(), service.getWordPool(), service.getWordPool()]);
+      expect(poolQb.getMany).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('getAll() should call repository.find', async () => {

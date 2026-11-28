@@ -1,16 +1,16 @@
-import { Field, ObjectType } from '@nestjs/graphql';
+import { Field, Int, ObjectType } from '@nestjs/graphql';
 
 @ObjectType()
 export default class LearningStatsDto {
-  @Field()
+  @Field(() => Int)
   learnedToday: number;
 
-  @Field()
+  @Field(() => Int)
   learnedThisWeek: number;
 
-  @Field()
+  @Field(() => Int)
   learnedThisMonth: number;
 
-  @Field()
+  @Field(() => Int)
   learnedThisYear: number;
 }

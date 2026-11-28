@@ -17,7 +17,11 @@ function createMockQb<T extends object>() {
     getMany: jest.fn(),
     getCount: jest.fn(),
     select: jest.fn().mockReturnThis(),
+    addSelect: jest.fn().mockReturnThis(),
+    addOrderBy: jest.fn().mockReturnThis(),
     getRawMany: jest.fn(),
+    getRawOne: jest.fn(),
+    getQuery: jest.fn().mockReturnValue('SELECT 0'),
     clone: jest.fn(),
   };
   (qb.clone as jest.Mock).mockReturnValue(qb);
@@ -97,94 +101,87 @@ describe('UserDataService', () => {
     expect(spy).toHaveBeenCalledWith(user, 2);
   });
 
-  it('getLastPlayedMode should return last mode or null', async () => {
-    const mode = 'SPEED_MODE' as any;
-    (entryRepo.findOne as jest.Mock).mockResolvedValueOnce({ mode, date: new Date() } as any);
-
+  it('getLastPlayedMode selects only the mode of the latest answer', async () => {
+    const qb = createMockQb<WordLearnEntry>();
+    (entryRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
     const user: User = { id: 10 } as any;
-    await expect(service.getLastPlayedMode(user)).resolves.toBe(mode);
 
-    (entryRepo.findOne as jest.Mock).mockResolvedValueOnce(null);
+    qb.getRawOne.mockResolvedValueOnce({ mode: 'SPEED_MODE' });
+    await expect(service.getLastPlayedMode(user)).resolves.toBe('SPEED_MODE');
+
+    qb.getRawOne.mockResolvedValueOnce(undefined);
     await expect(service.getLastPlayedMode(user)).resolves.toBeNull();
 
-    expect(entryRepo.findOne).toHaveBeenCalledWith({ where: { user: { id: user.id } }, order: { date: 'DESC' } });
+    expect(qb.select).toHaveBeenCalledWith('entry.mode', 'mode');
+    expect(qb.limit).toHaveBeenCalledWith(1);
+    expect(entryRepo.findOne).not.toHaveBeenCalled(); // no entity (and relation) loading
   });
 
-  it('getStreak should count consecutive correct answers from latest until first incorrect', async () => {
-    const user: User = { id: 3 } as any;
-    (entryRepo.find as jest.Mock).mockResolvedValue([
-      { correct: true } as any,
-      { correct: true } as any,
-      { correct: false } as any,
-      { correct: true } as any,
-    ]);
+  it('getStreak counts the answers after the latest wrong one with a single COUNT query', async () => {
+    const qb = createMockQb<WordLearnEntry>();
+    (entryRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
+    qb.getRawOne.mockResolvedValue({ streak: '250' });
 
-    await expect(service.getStreak('SPEED_MODE' as any, user)).resolves.toBe(2);
-    expect(entryRepo.find).toHaveBeenCalledWith({
-      where: { user: { id: user.id }, mode: 'SPEED_MODE' as any },
-      order: { date: 'DESC' },
-      take: 100,
-    });
+    await expect(service.getStreak('SPEED_MODE' as any, { id: 3 } as any)).resolves.toBe(250); // not capped at 100
+    expect(qb.select).toHaveBeenCalledWith('COUNT(*)', 'streak');
+    expect(entryRepo.find).not.toHaveBeenCalled();
   });
 
-  it('getUserProgress should aggregate totals and use getStreak', async () => {
-    const user: User = { id: 5 } as any;
-    (entryRepo.find as jest.Mock).mockResolvedValue([
-      { correct: true } as any,
-      { correct: false } as any,
-      { correct: true } as any,
-    ]);
+  it('getUserProgress uses COUNT/SUM instead of loading every answer', async () => {
+    const qb = createMockQb<WordLearnEntry>();
+    (entryRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
+    qb.getRawOne.mockResolvedValue({ allAnswers: '3', correctAnswers: '2' });
     const streakSpy = jest.spyOn(service, 'getStreak').mockResolvedValue(4);
+    const user: User = { id: 5 } as any;
 
     const res = await service.getUserProgress('SPEED_MODE' as any, user);
 
     expect(res).toEqual({ streak: 4, allAnswers: 3, correctAnswers: 2 });
-    expect(streakSpy).toHaveBeenCalledWith('SPEED_MODE' as any, user);
+    expect(streakSpy).toHaveBeenCalledWith('SPEED_MODE', user);
+    expect(entryRepo.find).not.toHaveBeenCalled();
   });
 
-  it('getLearningStats should compose query and return counts', async () => {
+  it('getLearningStats counts distinct words per period in one query, ISO weeks', async () => {
     const qb = createMockQb<WordLearnEntry>();
     (entryRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
+    qb.getRawOne.mockResolvedValue({ learnedToday: '1', learnedThisWeek: '7', learnedThisMonth: '20', learnedThisYear: null });
 
-    qb.getCount.mockResolvedValueOnce(1); // today
-    qb.getCount.mockResolvedValueOnce(7); // this week
-    qb.getCount.mockResolvedValueOnce(20); // this month
-    qb.getCount.mockResolvedValueOnce(100); // this year
+    const res = await service.getLearningStats({ id: 9 } as any);
 
-    const user: User = { id: 9 } as any;
-    const res = await service.getLearningStats(user);
-
-    expect(entryRepo.createQueryBuilder).toHaveBeenCalledWith('entry');
-    // basic where with user
-    expect(qb.where).toHaveBeenCalledWith('entry.userId = :userId', { userId: user.id });
-    expect(qb.andWhere).toHaveBeenCalledWith('correct = 1');
-    expect(res).toEqual({ learnedToday: 1, learnedThisWeek: 7, learnedThisMonth: 20, learnedThisYear: 100 });
+    expect(res).toEqual({ learnedToday: 1, learnedThisWeek: 7, learnedThisMonth: 20, learnedThisYear: 0 });
+    expect(qb.where).toHaveBeenCalledWith('entry.userId = :userId', { userId: 9 });
+    const selects = [...qb.select.mock.calls, ...qb.addSelect.mock.calls].map((call) => String(call[0]));
+    expect(selects.every((sql) => sql.includes('COUNT(DISTINCT'))).toBe(true);
+    expect(selects.some((sql) => sql.includes('YEARWEEK(entry.date, 3)'))).toBe(true);
+    expect(qb.getRawOne).toHaveBeenCalledTimes(1);
   });
 
-  it('getUserStreak should compute streak across calendar days with gaps and no activity today -> 0', async () => {
+  it('getUserStreak computes consecutive days from distinct dates', async () => {
     const qb = createMockQb<WordLearnEntry>();
     (entryRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
+    const day = (offset: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() - offset);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
 
-    const today = new Date();
-    const yesterday = new Date(today);
-    yesterday.setDate(today.getDate() - 1);
-    const threeDaysAgo = new Date(today);
-    threeDaysAgo.setDate(today.getDate() - 3);
+    // today, yesterday, then a gap
+    qb.getRawMany.mockResolvedValueOnce([{ day: day(0) }, { day: day(1) }, { day: day(3) }]);
+    await expect(service.getUserStreak({ id: 11 } as any)).resolves.toBe(2);
+    expect(qb.select).toHaveBeenCalledWith('DISTINCT DATE(entry.date)', 'day');
 
-    // Case A: today + yesterday => streak 2
-    qb.getRawMany.mockResolvedValueOnce([
-      { date: today.toISOString().slice(0, 10) },
-      { date: yesterday.toISOString().slice(0, 10) },
-      { date: threeDaysAgo.toISOString().slice(0, 10) }, // gap of 2 breaks here
-    ] as any);
-    let res = await service.getUserStreak({ id: 11 } as any);
-    expect(res).toBe(2);
+    // streak may end yesterday
+    qb.getRawMany.mockResolvedValueOnce([{ day: day(1) }, { day: day(2) }, { day: day(3) }]);
+    await expect(service.getUserStreak({ id: 11 } as any)).resolves.toBe(3);
 
-    // Case B: last activity 2+ days ago => 0
-    const fourDaysAgo = new Date(today);
-    fourDaysAgo.setDate(today.getDate() - 4);
-    qb.getRawMany.mockResolvedValueOnce([{ date: fourDaysAgo.toISOString().slice(0, 10) }] as any);
-    res = await service.getUserStreak({ id: 11 } as any);
-    expect(res).toBe(0);
+    // Date objects (mysql2 default) work too
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    qb.getRawMany.mockResolvedValueOnce([{ day: d }]);
+    await expect(service.getUserStreak({ id: 11 } as any)).resolves.toBe(1);
+
+    // last activity 2+ days ago -> 0
+    qb.getRawMany.mockResolvedValueOnce([{ day: day(4) }]);
+    await expect(service.getUserStreak({ id: 11 } as any)).resolves.toBe(0);
   });
 });

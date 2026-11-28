@@ -5,7 +5,7 @@ import { User } from '../user/user.entity';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { UserService } from '../user/user.service';
-import { BadRequestException, ConflictException, Logger, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Logger, UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 
 // @nestjs/config is ESM-only; Jest can only require() it on Node >= 24.9, so stub it here.
@@ -85,20 +85,6 @@ describe('AuthService', () => {
       logSpy.mockRestore();
       warnSpy.mockRestore();
       consoleSpy.mockRestore();
-    });
-
-    it.each([
-      [{ ...valid, email: 'not-an-email' }, 'email'],
-      [{ ...valid, name: 'ab' }, 'name'],
-      [{ ...valid, name: 'bad name!' }, 'name'],
-      [{ ...valid, password: '123' }, 'password'],
-      [{ ...valid, password: 'x'.repeat(73) }, 'password'],
-    ])('rejects invalid input %#', async (input, field) => {
-      const error = await service.register(input as any).catch((e) => e);
-
-      expect(error).toBeInstanceOf(BadRequestException);
-      expect((error as BadRequestException).getResponse()).toHaveProperty(field);
-      expect(usersRepo.save).not.toHaveBeenCalled();
     });
 
     it('throws ConflictException when email already exists', async () => {

@@ -3,7 +3,7 @@
 # ------------------------------------------------------
 
 type WordEntity {
-  id: Float!
+  id: Int!
   word_en: String!
   word_pl: String!
   base_word_en: String
@@ -28,9 +28,9 @@ type AuthPayload {
 }
 
 type WordLearnStatusDto {
-  allAnswers: Float!
-  correctAnswers: Float!
-  incorrectAnswers: Float!
+  allAnswers: Int!
+  correctAnswers: Int!
+  incorrectAnswers: Int!
 }
 
 type GameWord {
@@ -41,27 +41,27 @@ type GameWord {
 }
 
 type ModeProgressDto {
-  streak: Float!
-  correctAnswers: Float!
-  allAnswers: Float!
+  streak: Int!
+  correctAnswers: Int!
+  allAnswers: Int!
 }
 
 type ExpDataDto {
-  level: Float!
-  currentExp: Float!
-  requiredExp: Float!
+  level: Int!
+  currentExp: Int!
+  requiredExp: Int!
 }
 
 type LearningStatsDto {
-  learnedToday: Float!
-  learnedThisWeek: Float!
-  learnedThisMonth: Float!
-  learnedThisYear: Float!
+  learnedToday: Int!
+  learnedThisWeek: Int!
+  learnedThisMonth: Int!
+  learnedThisYear: Int!
 }
 
 type UserDataDto {
-  userId: Float!
-  streak: Float!
+  userId: Int!
+  streak: Int!
   lastPlayedMode: String
   learningStats: LearningStatsDto!
   expData: ExpDataDto!
@@ -70,7 +70,6 @@ type UserDataDto {
 
 type Query {
   hello: String!
-  refreshToken(refreshToken: String!): AuthPayload!
   wordOfTheDay: WordEntity!
   getNextWords(mode: String!): [GameWord!]!
   getUserData: UserDataDto!
@@ -79,7 +78,8 @@ type Query {
 type Mutation {
   register(input: RegisterInput!): Boolean!
   login(input: LoginInput!): AuthPayload!
-  saveWordReport(wordId: Float!, reason: String!): Boolean!
+  refreshToken(refreshToken: String!): AuthPayload!
+  saveWordReport(wordId: Int!, reason: String!): Boolean!
   saveAnswers(input: [GivenAnswerInput!]!): Boolean!
 }
 
@@ -95,7 +95,7 @@ input LoginInput {
 }
 
 input GivenAnswerInput {
-  word_id: Float!
+  word_id: Int!
   sessionId: String!
   questionIndex: Int!
   prompt: String!

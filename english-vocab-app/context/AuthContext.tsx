@@ -1,10 +1,11 @@
 import { createContext, ReactNode, useContext, useEffect, useRef } from "react";
 import { useRouter } from "expo-router";
+import { useLazyQuery, useMutation } from "@apollo/client/react";
 import {
+  GetUserDataDocument,
+  LoginDocument,
   LoginMutation,
-  useGetUserDataLazyQuery,
-  useLoginMutation,
-  useRegisterMutation
+  RegisterDocument
 } from "@/graphql/gql-generated";
 import { useUserStore } from "@/hooks/store/userStore";
 import { useUserDataStore } from "@/hooks/store/userDataStore";
@@ -29,10 +30,10 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const {user, setUser} = useUserStore()
   const accessToken = useRef<string | null>(null)
-  const [register] = useRegisterMutation()
-  const [login] = useLoginMutation()
+  const [register] = useMutation(RegisterDocument)
+  const [login] = useMutation(LoginDocument)
   const userDataStore = useUserDataStore()
-  const [fetchUserData] = useGetUserDataLazyQuery({fetchPolicy: "network-only"})
+  const [fetchUserData] = useLazyQuery(GetUserDataDocument, {fetchPolicy: "network-only"})
 
   useEffect(() => {
     // The Apollo client calls this when the refresh token is rejected mid-session.

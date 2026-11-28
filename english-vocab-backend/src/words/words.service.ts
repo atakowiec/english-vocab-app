@@ -1,10 +1,14 @@
 import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import WordEntity from './word.entity';
-import { MoreThan, Repository } from 'typeorm';
+import { In, MoreThan, Repository } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import GameWord from './game-word.dto';
 import { User } from '../user/user.entity';
 import { WordReport } from './word-report.entity';
+import WordLearnEntry from '../learn-status/dto/word-learn-entry.entity';
+import { PoolWord, WordPool } from './word-pool';
+
+export { normalizeAnswer } from './word-pool';
 
 /** Must match the reasons offered by the app's ReportModal. */
 export const REPORT_REASONS = ['Spam', 'Offensive content', 'Incorrect information', 'Other'] as const;
@@ -13,16 +17,15 @@ export const REPORTS_NEEDED_TO_BAN = 3;
 export const MAX_REPORTS_PER_USER_PER_DAY = 20;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const WORDS_PER_BATCH = 20;
-const DISTRACTOR_COUNT = 3;
-
-/** Same normalization the answer check uses (see LearnStatusService). */
-export function normalizeAnswer(text: string): string {
-  return (text ?? '').trim().toLocaleLowerCase();
-}
+/** How long the in-memory word pool is reused before it is reloaded from the database. */
+export const WORD_POOL_TTL_MS = 5 * 60 * 1000;
 
 @Injectable()
 export class WordsService {
   private readonly logger = new Logger(WordsService.name);
+  private pool: WordPool | null = null;
+  private poolLoading: Promise<WordPool> | null = null;
+
   constructor(
     @InjectRepository(WordEntity)
     private readonly repository: Repository<WordEntity>,
@@ -33,64 +36,46 @@ export class WordsService {
   }
 
   async save(word: Omit<WordEntity, 'id'>) {
-    return await this.repository.save(word);
+    const saved = await this.repository.save(word);
+    this.invalidateWordPool();
+    return saved;
+  }
+
+  /** Forces the next request to reload the word pool (after words are added or banned). */
+  invalidateWordPool() {
+    this.pool = null;
+  }
+
+  /** Non-banned words (id, texts, type, base word only), cached for WORD_POOL_TTL_MS. */
+  async getWordPool(): Promise<WordPool> {
+    if (this.pool && Date.now() - this.pool.loadedAt < WORD_POOL_TTL_MS) return this.pool;
+
+    // Concurrent requests share one load.
+    this.poolLoading ??= this.repository
+      .createQueryBuilder('word')
+      .select(['word.id', 'word.word_en', 'word.word_pl', 'word.base_word_en', 'word.type'])
+      .where('word.banned = false')
+      .getMany()
+      .then((rows) => {
+        this.pool = new WordPool(rows);
+        this.logger.debug(`Loaded word pool with ${rows.length} words`);
+        return this.pool;
+      })
+      .finally(() => {
+        this.poolLoading = null;
+      });
+
+    return this.poolLoading;
   }
 
   /** English options for a question that shows the Polish word. */
-  async findSimilarEnWords(word: WordEntity): Promise<WordEntity[]> {
-    return this.findDistractors(word, 'word_en');
+  async findSimilarEnWords(word: PoolWord): Promise<PoolWord[]> {
+    return (await this.getWordPool()).distractors(word, 'word_en');
   }
 
   /** Polish options for a question that shows the English word. */
-  async findSimilarPlWords(word: WordEntity): Promise<WordEntity[]> {
-    return this.findDistractors(word, 'word_pl');
-  }
-
-  /**
-   * Picks up to 3 wrong answers for `word`. Candidates must not be a correct answer themselves:
-   * same text as the answer, or (for the other language) the same prompt, e.g. another English
-   * word with the identical Polish translation. Similar-looking words (length/type) are preferred;
-   * if there are not enough of them, any other words are used so a question always has options.
-   */
-  private async findDistractors(word: WordEntity, column: 'word_en' | 'word_pl'): Promise<WordEntity[]> {
-    const promptColumn = column === 'word_en' ? 'word_pl' : 'word_en';
-    const answer = word[column];
-
-    const baseQuery = () =>
-      this.repository
-        .createQueryBuilder('word')
-        .where('word.id != :id', { id: word.id })
-        .andWhere('word.banned = false')
-        .andWhere(`LOWER(TRIM(word.${column})) != LOWER(TRIM(:answer))`, { answer })
-        .andWhere(`LOWER(TRIM(word.${promptColumn})) != LOWER(TRIM(:prompt))`, { prompt: word[promptColumn] });
-
-    const similar = baseQuery().andWhere(`CHAR_LENGTH(word.${column}) BETWEEN :length_min AND :length_max`, {
-      length_min: answer.length - 1,
-      length_max: answer.length + 1,
-    });
-    // Columns can be NULL; "x != NULL" is never true in SQL, so only filter on values we have.
-    if (word.base_word_en) {
-      similar.andWhere('(word.base_word_en IS NULL OR word.base_word_en != :baseWord)', {
-        baseWord: word.base_word_en,
-      });
-    }
-    if (word.type) similar.andWhere('word.type = :type', { type: word.type });
-
-    const picked = this.uniqueByText(await similar.orderBy('RAND()').limit(10).getMany(), column, answer);
-    if (picked.length >= DISTRACTOR_COUNT) return picked.slice(0, DISTRACTOR_COUNT);
-
-    const fallback = await baseQuery().orderBy('RAND()').limit(10).getMany();
-    return this.uniqueByText([...picked, ...fallback], column, answer).slice(0, DISTRACTOR_COUNT);
-  }
-
-  private uniqueByText(words: WordEntity[], column: 'word_en' | 'word_pl', answer: string): WordEntity[] {
-    const seen = new Set([normalizeAnswer(answer)]);
-    return words.filter((candidate) => {
-      const key = normalizeAnswer(candidate[column]);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+  async findSimilarPlWords(word: PoolWord): Promise<PoolWord[]> {
+    return (await this.getWordPool()).distractors(word, 'word_pl');
   }
 
   async getAll() {
@@ -120,68 +105,62 @@ export class WordsService {
     return word;
   }
 
+  /**
+   * 20 random words for the user, with wrong answers and the user's answer counts.
+   * Random picks and distractors come from the cached word pool, so this runs three small indexed
+   * queries (reported words, the words themselves, answer counts) instead of one ORDER BY RAND()
+   * full-table query per word.
+   */
   async getNextWords(_learnMode: LearnMode, user: User): Promise<GameWord[]> {
     this.logger.log(`Generating next words for user ${user.id}`);
+    const pool = await this.getWordPool();
 
-    // Pick the random ids first, without joins: LIMIT on a joined query limits joined rows,
-    // so a word with many past answers would use up several of the 20 slots.
-    const idRows = await this.repository
-      .createQueryBuilder('word')
-      .select('word.id', 'id')
-      .where('CHAR_LENGTH(word.word_en) < 20')
-      .andWhere('word.banned = false')
-      // Don't keep showing a word to the user who reported it while it waits for more reports.
-      .andWhere(
-        'NOT EXISTS (SELECT 1 FROM word_report report WHERE report.wordId = word.id AND report.userId = :userId)',
-        { userId: user.id },
-      )
-      .orderBy('RAND()')
-      .limit(WORDS_PER_BATCH)
-      .getRawMany<{ id: number | string }>();
+    // Don't keep showing a word to the user who reported it while it waits for more reports.
+    const reported = await this.reportRepository
+      .createQueryBuilder('report')
+      .select('report.wordId', 'wordId')
+      .where('report.userId = :userId', { userId: user.id })
+      .getRawMany<{ wordId: number | string }>();
+    const excluded = new Set(reported.map((row) => Number(row.wordId)));
 
-    const ids = idRows.map((row) => Number(row.id));
+    const ids = pool.pickQuestions(WORDS_PER_BATCH, excluded).map((word) => word.id);
     if (!ids.length) return [];
 
-    const loaded = await this.repository
-      .createQueryBuilder('word')
-      .leftJoinAndSelect('word.learnStatuses', 'learnStatus', 'learnStatus.userId = :userId', { userId: user.id })
-      .whereInIds(ids)
-      .getMany();
-    const byId = new Map(loaded.map((word) => [word.id, word]));
-    const randomWords = ids.map((id) => byId.get(id)).filter((word): word is WordEntity => !!word);
+    const [words, counts] = await Promise.all([
+      this.repository.find({ where: { id: In(ids), banned: false } }),
+      this.repository.manager
+        .createQueryBuilder(WordLearnEntry, 'entry')
+        .select('entry.wordId', 'wordId')
+        .addSelect('COUNT(*)', 'allAnswers')
+        .addSelect('SUM(CASE WHEN entry.correct THEN 1 ELSE 0 END)', 'correctAnswers')
+        .where('entry.userId = :userId', { userId: user.id })
+        .andWhere('entry.wordId IN (:...ids)', { ids })
+        .groupBy('entry.wordId')
+        .getRawMany<{ wordId: number | string; allAnswers: number | string; correctAnswers: number | string }>(),
+    ]);
 
-    this.logger.debug(`Fetched ${randomWords.length} random words for user ${user.id}`);
+    const countsByWord = new Map(counts.map((row) => [Number(row.wordId), row]));
+    const byId = new Map(words.map((word) => [word.id, word]));
 
     const result: GameWord[] = [];
+    for (const id of ids) {
+      const word = byId.get(id);
+      if (!word) continue; // banned since the pool was loaded
 
-    for (const word of randomWords) {
-      const similarWords = await this.findSimilarEnWords(word);
-      const similarPlWords = await this.findSimilarPlWords(word);
+      const count = countsByWord.get(id);
+      const allAnswers = Number(count?.allAnswers ?? 0);
+      const correctAnswers = Number(count?.correctAnswers ?? 0);
 
       result.push({
         word,
-        similarEnWords: similarWords.map((w) => w.word_en),
-        similarPlWords: similarPlWords.map((w) => w.word_pl),
-        wordLearnStatus: this.getLearnStatus(word),
+        similarEnWords: pool.distractors(word, 'word_en').map((w) => w.word_en),
+        similarPlWords: pool.distractors(word, 'word_pl').map((w) => w.word_pl),
+        wordLearnStatus: { allAnswers, correctAnswers, incorrectAnswers: allAnswers - correctAnswers },
       });
     }
 
     this.logger.log(`Prepared ${result.length} game words for user ${user.id}`);
     return result;
-  }
-
-  private getLearnStatus(word: WordEntity): { allAnswers: number; correctAnswers: number; incorrectAnswers: number } {
-    const entries = (word as any)?.learnStatuses ?? [];
-    let correct = 0;
-    for (const entry of entries) {
-      if (entry?.correct) correct += 1;
-    }
-    const all = entries.length;
-    return {
-      allAnswers: all,
-      correctAnswers: correct,
-      incorrectAnswers: all - correct,
-    };
   }
 
   async saveWordReport(wordId: number, reason: string, user: User): Promise<void> {
@@ -222,6 +201,7 @@ export class WordsService {
 
       if (reporters >= REPORTS_NEEDED_TO_BAN && !word.banned) {
         await manager.update(WordEntity, { id: wordId }, { banned: true });
+        this.invalidateWordPool();
         this.logger.warn(`Word ${wordId} banned after ${reporters} reports`);
       }
     });

@@ -1,13 +1,13 @@
-import { Field, ObjectType } from '@nestjs/graphql';
+import { Field, Int, ObjectType } from '@nestjs/graphql';
 
 @ObjectType()
 export default class ExpDataDto {
-  @Field()
+  @Field(() => Int)
   level: number;
 
-  @Field()
+  @Field(() => Int)
   currentExp: number;
 
-  @Field()
+  @Field(() => Int)
   requiredExp: number;
 }

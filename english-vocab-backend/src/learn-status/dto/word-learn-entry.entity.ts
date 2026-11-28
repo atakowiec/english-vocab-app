@@ -9,15 +9,18 @@ import { User } from '../../user/user.entity';
  */
 @Entity()
 @Index(['user', 'sessionId', 'questionIndex'], { unique: true })
+// Per-user lookups: answer counts per word (getNextWords) and stats/streaks by date (getUserData).
+@Index(['user', 'word'])
+@Index(['user', 'date'])
 export default class WordLearnEntry {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @ManyToOne(() => WordEntity, (word) => word.learnStatuses, { eager: true })
+  @ManyToOne(() => WordEntity, (word) => word.learnStatuses)
   @JoinColumn({ name: 'wordId' })
   word: WordEntity;
 
-  @ManyToOne(() => User, (user) => user.wordLearnEntries, { eager: true })
+  @ManyToOne(() => User, (user) => user.wordLearnEntries)
   @JoinColumn({ name: 'userId' })
   user: User;
 

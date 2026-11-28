@@ -6,7 +6,7 @@ import { Field, InputType, Int } from '@nestjs/graphql';
  */
 @InputType()
 export class GivenAnswerInput {
-  @Field()
+  @Field(() => Int)
   word_id: number;
 
   @Field()

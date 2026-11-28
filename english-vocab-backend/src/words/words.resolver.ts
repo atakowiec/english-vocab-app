@@ -1,4 +1,4 @@
-import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { Args, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import WordEntity from './word.entity';
 import { WordsService } from './words.service';
 import GameWord from './game-word.dto';
@@ -27,7 +27,7 @@ export class WordsResolver {
   @Mutation(() => Boolean)
   @UseGuards(GqlAuthGuard)
   async saveWordReport(
-    @Args('wordId') wordId: number,
+    @Args('wordId', { type: () => Int }) wordId: number,
     @Args('reason') reason: string,
     @CurrentUser() user: User,
   ): Promise<boolean> {

@@ -1,4 +1,4 @@
-import { Field, ObjectType } from '@nestjs/graphql';
+import { Field, Int, ObjectType } from '@nestjs/graphql';
 import ModeProgressDto from '../../learn-status/dto/mode-progress.dto';
 import ExpDataDto from './exp-data.dto';
 import LearningStatsDto from './learning-stats.dto';
@@ -9,10 +9,10 @@ import LearningStatsDto from './learning-stats.dto';
  */
 @ObjectType()
 export default class UserDataDto {
-  @Field()
+  @Field(() => Int)
   userId: number;
 
-  @Field()
+  @Field(() => Int)
   streak: number;
 
   @Field(() => String, { nullable: true })

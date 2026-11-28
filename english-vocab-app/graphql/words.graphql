@@ -8,6 +8,6 @@ query wordOfTheDay {
     }
 }
 
-mutation reportWord($wordId: Float!, $reason: String!) {
+mutation reportWord($wordId: Int!, $reason: String!) {
     saveWordReport(wordId: $wordId, reason: $reason)
 }

@@ -20,7 +20,7 @@ export default function LoginScreen() {
   async function handleLogin() {
     const newErrors: Errors = {}
     if (!email) {
-      newErrors.name = "Username is required"
+      newErrors.email = "Email is required"
     }
     if (!password) {
       newErrors.password = "Password is required"
@@ -52,12 +52,12 @@ export default function LoginScreen() {
         <ThemedInput placeholder="Email"
                      autoCapitalize="none"
                      keyboardType="email-address"
-                     style={[styles.input, errors.name && styles.errorInput]}
+                     style={[styles.input, errors.email && styles.errorInput]}
                      autoCorrect={false}
                      value={email}
                      onChangeText={setEmail}/>
-        <ThemedText style={[styles.error, { display: errors.name ? "flex" : "none" }]}>
-          {errors.name}
+        <ThemedText style={[styles.error, { display: errors.email ? "flex" : "none" }]}>
+          {errors.email}
         </ThemedText>
         <ThemedInput placeholder="Password"
                      secureTextEntry
@@ -87,7 +87,7 @@ export default function LoginScreen() {
 }
 
 type Errors = {
-  name?: string;
+  email?: string;
   password?: string;
   general?: string;
 }

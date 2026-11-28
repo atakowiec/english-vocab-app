@@ -2,7 +2,8 @@ import SectionBox from "@/components/index/SectionBox";
 import { ThemedText } from "@/components/theme/ThemedText";
 import { Animated, TouchableOpacity, View } from "react-native";
 import { FontAwesome6 } from "@expo/vector-icons";
-import { useWordOfTheDayLazyQuery, WordOfTheDayQuery } from "@/graphql/gql-generated";
+import { useLazyQuery } from "@apollo/client/react";
+import { WordOfTheDayDocument, WordOfTheDayQuery } from "@/graphql/gql-generated";
 import { useEffect, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
@@ -12,7 +13,7 @@ export default function TodaysWordSection() {
   const [collapsed, setCollapsed] = useState(true);
   const animation = useRef(new Animated.Value(0)).current;
   const [word, setWord] = useState<WordType | null>(null)
-  const [fetchWordOfTheDay] = useWordOfTheDayLazyQuery({ fetchPolicy: "network-only" })
+  const [fetchWordOfTheDay] = useLazyQuery(WordOfTheDayDocument, { fetchPolicy: "network-only" })
 
   useEffect(() => {
     (async () => {
