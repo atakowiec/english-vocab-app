@@ -14,7 +14,7 @@ import {
 
 /** Whether the user answered anything today (the streak counts any answer). */
 export function usePlayedToday(): boolean {
-  return useUserDataStore(data => data.learningStats.learnedToday > 0);
+  return useUserDataStore(data => data.playedToday);
 }
 
 /**

@@ -201,4 +201,24 @@ describe('UserDataService', () => {
     qb.getRawMany.mockResolvedValueOnce([{ day: day(4) }]);
     await expect(service.getUserStreak({ id: 11 } as any)).resolves.toBe(0);
   });
+
+  it('getStreakInfo tells whether today already counts (streak at risk)', async () => {
+    const qb = createMockQb<LearnEntry>();
+    (entryRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
+    const day = (offset: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() - offset);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+
+    qb.getRawMany.mockResolvedValueOnce([{ day: day(0) }, { day: day(1) }]);
+    await expect(service.getStreakInfo({ id: 11 } as any)).resolves.toEqual({ streak: 2, playedToday: true });
+
+    // played yesterday, not yet today: the streak is still alive but at risk
+    qb.getRawMany.mockResolvedValueOnce([{ day: day(1) }, { day: day(2) }]);
+    await expect(service.getStreakInfo({ id: 11 } as any)).resolves.toEqual({ streak: 2, playedToday: false });
+
+    qb.getRawMany.mockResolvedValueOnce([]);
+    await expect(service.getStreakInfo({ id: 11 } as any)).resolves.toEqual({ streak: 0, playedToday: false });
+  });
 });

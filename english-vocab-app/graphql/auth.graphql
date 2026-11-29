@@ -41,6 +41,7 @@ query GetUserData {
             learnedToday
         }
         streak
+        playedToday
         speedModeProgress {
             streak
             correctAnswers

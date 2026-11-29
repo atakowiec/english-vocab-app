@@ -17,6 +17,10 @@ export default class UserDataDto {
   @Field(() => Int)
   streak: number;
 
+  /** Whether the user answered anything today; false with a streak > 0 means the streak is at risk. */
+  @Field()
+  playedToday: boolean;
+
   @Field(() => String, { nullable: true })
   lastPlayedMode: LearningMode | null;
 

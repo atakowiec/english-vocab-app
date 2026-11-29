@@ -42,17 +42,19 @@ export class UserDataService {
   }
 
   async getUserData(user: User): Promise<UserDataDto> {
-    const [streak, lastPlayedMode, learningStats, speedModeProgress, learningProgress] = await Promise.all([
-      this.getUserStreak(user),
-      this.getLastPlayedMode(user),
-      this.getLearningStats(user),
-      this.getUserProgress(LearningSubMode.SPEED_TEST, user),
-      this.learningProgressService.getLearningProgress(user),
-    ]);
+    const [{ streak, playedToday }, lastPlayedMode, learningStats, speedModeProgress, learningProgress] =
+      await Promise.all([
+        this.getStreakInfo(user),
+        this.getLastPlayedMode(user),
+        this.getLearningStats(user),
+        this.getUserProgress(LearningSubMode.SPEED_TEST, user),
+        this.learningProgressService.getLearningProgress(user),
+      ]);
 
     return {
       userId: user.id,
       streak,
+      playedToday,
       lastPlayedMode,
       learningStats,
       speedModeProgress,
@@ -112,6 +114,11 @@ export class UserDataService {
 
   /** Consecutive days (ending today or yesterday) with at least one answer. */
   async getUserStreak(user: User): Promise<number> {
+    return (await this.getStreakInfo(user)).streak;
+  }
+
+  /** The streak, and whether today already counts toward it. */
+  async getStreakInfo(user: User): Promise<{ streak: number; playedToday: boolean }> {
     const rawDates = await this.learnEntryRepository
       .createQueryBuilder('entry')
       .select('DISTINCT DATE(entry.date)', 'day')
@@ -120,10 +127,12 @@ export class UserDataService {
       .getRawMany<{ day: string | Date }>();
 
     const dates = rawDates.map((row) => toLocalDay(row.day));
-    if (dates.length === 0) return 0;
+    if (dates.length === 0) return { streak: 0, playedToday: false };
 
+    const sinceLast = differenceInCalendarDays(new Date(), dates[0]);
+    const playedToday = sinceLast === 0;
     // If there was no activity today or yesterday, there is no active streak.
-    if (differenceInCalendarDays(new Date(), dates[0]) > 1) return 0;
+    if (sinceLast > 1) return { streak: 0, playedToday };
 
     let streak = 1;
     for (let i = 1; i < dates.length; i++) {
@@ -131,7 +140,7 @@ export class UserDataService {
       streak++;
     }
 
-    return streak;
+    return { streak, playedToday };
   }
 
   getExpData(exp: number): ExpDataDto {

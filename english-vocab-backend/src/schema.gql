@@ -112,6 +112,7 @@ type LearningProgressDto {
 type UserDataDto {
   userId: Int!
   streak: Int!
+  playedToday: Boolean!
   lastPlayedMode: String
   learningStats: LearningStatsDto!
   expData: ExpDataDto!

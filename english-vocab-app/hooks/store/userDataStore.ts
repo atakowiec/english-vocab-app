@@ -10,6 +10,7 @@ type UserDataStore = FetchedData & {
 export const useUserDataStore = create<UserDataStore>(set => ({
   loaded: false,
   streak: 0,
+  playedToday: false,
   speedModeProgress: {
     streak: 0,
     correctAnswers: 0,
