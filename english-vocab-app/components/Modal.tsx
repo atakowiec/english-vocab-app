@@ -1,11 +1,10 @@
 import React, { ReactNode } from 'react';
 import { StyleSheet, View, ViewStyle } from 'react-native';
-import Modal from 'react-native-modal';
 import { useThemeColors } from '@/hooks/theme/useThemeColor';
 import { ThemedText } from '@/components/theme/ThemedText';
-import { ModalProps } from "react-native-modal/dist/modal";
+import AnimatedModal from '@/components/ui/AnimatedModal';
 
-export type ThemedModalProps = Partial<ModalProps> & {
+export type ThemedModalProps = {
   visible: boolean;
   onClose: () => void;
   title?: string | ReactNode;
@@ -15,6 +14,7 @@ export type ThemedModalProps = Partial<ModalProps> & {
   allowBackdropClose?: boolean;
 };
 
+/** A centered dialog card with an optional title and action row. */
 export default function ThemedModal({
   visible,
   onClose,
@@ -22,19 +22,12 @@ export default function ThemedModal({
   children,
   actions,
   allowBackdropClose = false,
-  animationIn = 'zoomIn',
-  animationOut = 'zoomOut',
   containerStyle,
 }: ThemedModalProps) {
   const colors = useThemeColors();
 
   return (
-    <Modal
-      isVisible={visible}
-      onBackdropPress={allowBackdropClose ? onClose : undefined}
-      animationIn={animationIn}
-      animationOut={animationOut}
-    >
+    <AnimatedModal visible={visible} onClose={onClose} closeOnBackdrop={allowBackdropClose}>
       <View style={[styles.modal, { backgroundColor: colors.background_blue_2 }, containerStyle]}>
         {title ? (
           typeof title === 'string' ? (
@@ -52,7 +45,7 @@ export default function ThemedModal({
 
         {actions ? <View style={styles.actions}>{actions}</View> : null}
       </View>
-    </Modal>
+    </AnimatedModal>
   );
 }
 

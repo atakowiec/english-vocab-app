@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
-import Modal from "react-native-modal";
+import AnimatedModal from "@/components/ui/AnimatedModal";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ThemedText } from "@/components/theme/ThemedText";
@@ -26,14 +27,16 @@ function nextStep(item: MyWord): string {
 export default function WordDetailSheet({ item, onClose }: { item: MyWord | null; onClose: () => void }) {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
-  const word = item?.word;
-  const answers = item ? item.correct + item.wrong : 0;
-  const accuracy = item && answers > 0 ? Math.round(item.correct / answers * 100) : null;
+  // Keep showing the last word while the sheet slides away.
+  const [shown, setShown] = useState(item);
+  if (item && item !== shown) setShown(item);
+  const word = shown?.word;
+  const answers = shown ? shown.correct + shown.wrong : 0;
+  const accuracy = shown && answers > 0 ? Math.round(shown.correct / answers * 100) : null;
 
   return (
-    <Modal isVisible={!!item} onBackdropPress={onClose} onBackButtonPress={onClose} onSwipeComplete={onClose}
-           swipeDirection="down" propagateSwipe style={styles.modal} backdropOpacity={0.6}>
-      {item && word && (
+    <AnimatedModal visible={!!item} onClose={onClose} variant="sheet">
+      {shown && word && (
         <View style={[styles.sheet, { backgroundColor: colors.background_blue_2, paddingBottom: insets.bottom + 20 }]}>
           <View style={[styles.handle, { backgroundColor: colors.background_blue_3 }]}/>
           <ScrollView contentContainerStyle={{ gap: 18 }} showsVerticalScrollIndicator={false}>
@@ -49,19 +52,19 @@ export default function WordDetailSheet({ item, onClose }: { item: MyWord | null
 
             <View style={[styles.statusCard, { backgroundColor: colors.background_blue_3 }]}>
               <View style={styles.statusRow}>
-                <ThemedText type="defaultSemiBold" style={{ color: stageColor(item.stage, colors) }}>
-                  {stageName(item.stage)}
+                <ThemedText type="defaultSemiBold" style={{ color: stageColor(shown.stage, colors) }}>
+                  {stageName(shown.stage)}
                 </ThemedText>
-                <StageDots stage={item.stage}/>
+                <StageDots stage={shown.stage}/>
               </View>
-              <ThemedText type="small" colorKey="text_secondary">{nextStep(item)}</ThemedText>
+              <ThemedText type="small" colorKey="text_secondary">{nextStep(shown)}</ThemedText>
               <View style={styles.statsRow}>
-                <Stat icon="checkmark-circle-outline" color={colors.green} label={`${item.correct} correct`}/>
-                <Stat icon="close-circle-outline" color={colors.red} label={`${item.wrong} wrong`}/>
+                <Stat icon="checkmark-circle-outline" color={colors.green} label={`${shown.correct} correct`}/>
+                <Stat icon="close-circle-outline" color={colors.red} label={`${shown.wrong} wrong`}/>
                 {accuracy !== null && <Stat icon="analytics-outline" color={colors.accent_blue} label={`${accuracy}%`}/>}
               </View>
-              {item.lastSeenAt ? (
-                <ThemedText type="small" colorKey="text_secondary">Last practised {agoLabel(item.lastSeenAt as string)}</ThemedText>
+              {shown.lastSeenAt ? (
+                <ThemedText type="small" colorKey="text_secondary">Last practised {agoLabel(shown.lastSeenAt as string)}</ThemedText>
               ) : null}
             </View>
 
@@ -88,7 +91,7 @@ export default function WordDetailSheet({ item, onClose }: { item: MyWord | null
           </ScrollView>
         </View>
       )}
-    </Modal>
+    </AnimatedModal>
   );
 }
 
@@ -102,7 +105,6 @@ function Stat({ icon, color, label }: { icon: keyof typeof Ionicons.glyphMap; co
 }
 
 const styles = StyleSheet.create({
-  modal: { justifyContent: "flex-end", margin: 0 },
   sheet: {
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
