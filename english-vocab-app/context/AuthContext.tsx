@@ -11,6 +11,7 @@ import { useUserStore } from "@/hooks/store/userStore";
 import { useUserDataStore } from "@/hooks/store/userDataStore";
 import { clearSession, refreshSession, setSessionExpiredHandler, storeSession } from "@/utils/authSession";
 import { HOME_ROUTE, LOGIN_ROUTE } from "@/constants/routes";
+import { cancelReminders } from "@/utils/reminders";
 
 type AuthPayload = LoginMutation["login"];
 type User = AuthPayload["user"];
@@ -22,6 +23,10 @@ type AuthContextPayload = {
   signUp: (email: string, name: string, password: string) => Promise<boolean>,
   signOut: () => void,
   refreshUserData: () => Promise<void>,
+  /** Uses tokens the server sent after a password change or reset (the old ones stop working). */
+  applySession: (payload: AuthPayload) => Promise<void>,
+  /** Updates the signed-in user after a username change. */
+  updateUser: (user: User) => void,
 }
 
 const AuthContext = createContext<AuthContextPayload | null>(null);
@@ -125,8 +130,19 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
   }
 
   async function signOut() {
+    // Reminders are about this account's progress; the next user plans their own.
+    await cancelReminders()
     await updateState()
     router.replace(LOGIN_ROUTE)
+  }
+
+  async function applySession(payload: AuthPayload) {
+    await updateState(payload)
+    try {
+      await refreshUserData();
+    } catch (error) {
+      console.error("Could not load user data:", error)
+    }
   }
 
   async function updateState(data: AuthPayload | null = null) {
@@ -149,7 +165,9 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
       signIn,
       signOut,
       signUp,
-      refreshUserData
+      refreshUserData,
+      applySession,
+      updateUser: setUser,
     }}>
       {children}
     </AuthContext.Provider>

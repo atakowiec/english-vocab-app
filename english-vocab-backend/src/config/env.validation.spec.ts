@@ -20,6 +20,21 @@ describe('validateEnv', () => {
       DB_SYNCHRONIZE: false,
       SCRAPER_API_KEY: '',
       CORS_ORIGINS: ['http://localhost:8081'],
+      SMTP_HOST: '',
+      SMTP_PORT: 587,
+      SMTP_SECURE: false,
+    });
+  });
+
+  it('needs MAIL_FROM when email is configured and uses TLS on port 465', () => {
+    expect(() => validateEnv({ ...valid, SMTP_HOST: 'smtp.test' })).toThrow('MAIL_FROM is required');
+
+    const env = validateEnv({ ...valid, SMTP_HOST: 'smtp.test', SMTP_PORT: '465', MAIL_FROM: 'App <app@test>' });
+    expect(env).toMatchObject({
+      SMTP_HOST: 'smtp.test',
+      SMTP_PORT: 465,
+      SMTP_SECURE: true,
+      MAIL_FROM: 'App <app@test>',
     });
   });
 

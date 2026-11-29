@@ -101,6 +101,19 @@ function laterMessage(dayOffset: number, timeIndex: number): Message {
   return LATER_MESSAGES[(dayOffset + timeIndex) % LATER_MESSAGES.length];
 }
 
+/** Removes every planned reminder (on sign-out and account deletion). */
+export async function cancelReminders(): Promise<void> {
+  if (!REMINDERS_SUPPORTED) return;
+  try {
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    await Promise.all(scheduled
+      .filter(request => request.identifier.startsWith(ID_PREFIX))
+      .map(request => Notifications.cancelScheduledNotificationAsync(request.identifier)));
+  } catch (error) {
+    console.error("Could not cancel reminders:", error);
+  }
+}
+
 let queue: Promise<void> = Promise.resolve();
 
 /**

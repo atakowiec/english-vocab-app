@@ -22,12 +22,12 @@ export function createValidationPipe() {
 }
 
 /** Max length in UTF-8 bytes (bcrypt ignores everything after 72 bytes). */
-export function MaxBytes(max: number, options?: ValidationOptions) {
-  return (target: object, propertyName: string) =>
+export function MaxBytes(max: number, options?: ValidationOptions): PropertyDecorator {
+  return (target: object, propertyName: string | symbol) =>
     registerDecorator({
       name: 'maxBytes',
       target: target.constructor,
-      propertyName,
+      propertyName: String(propertyName),
       constraints: [max],
       options,
       validator: {

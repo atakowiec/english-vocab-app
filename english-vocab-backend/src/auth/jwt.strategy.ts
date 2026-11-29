@@ -27,6 +27,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     // different secret anyway, this is a second line of defence.
     if (payload?.typ !== 'access' || typeof payload.sub !== 'number') return null;
 
-    return await this.usersService.findById(payload.sub);
+    const user = await this.usersService.findById(payload.sub);
+    // Tokens issued before the last password change no longer work.
+    if (!user || (payload.ver ?? 0) !== (user.tokenVersion ?? 0)) return null;
+    return user;
   }
 }

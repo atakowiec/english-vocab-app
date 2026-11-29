@@ -78,8 +78,16 @@ export default function SettingsScreen() {
         </SettingsSection>
 
         <SettingsSection title="Account">
-          <SettingsRow icon="person-circle-outline" label={user?.name ?? "…"} description={user?.email}/>
+          <SettingsRow icon="person-circle-outline" label="Username" value={user?.name ?? "…"}
+                       onPress={() => router.push("/(app)/settings/username")}/>
+          <SettingsRow icon="mail-outline" label="Email" value={user?.email}/>
+          <SettingsRow icon="key-outline" label="Change password" onPress={() => router.push("/(app)/settings/password")}/>
           <SettingsRow icon="log-out-outline" label="Log out" onPress={signOut}/>
+        </SettingsSection>
+
+        <SettingsSection footer="Deletes your progress, streak and XP for good.">
+          <SettingsRow icon="trash-outline" label="Delete account" destructive
+                       onPress={() => router.push("/(app)/settings/delete-account")}/>
         </SettingsSection>
 
         <SettingsSection title="About">

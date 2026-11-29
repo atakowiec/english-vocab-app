@@ -68,6 +68,9 @@ export default function LoginScreen() {
         <ThemedText style={[styles.error, {display: errors.password ? "flex" : "none"}]}>
           {errors.password}
         </ThemedText>
+        <ThemedText type="small" colorKey="accent_blue" style={{alignSelf: "flex-end", marginTop: 10, marginRight: 6}}>
+          <Link href={{pathname: "/(auth)/forgot-password", params: {email}}}>Forgot password?</Link>
+        </ThemedText>
       </View>
       <ThemedText style={[styles.generalError, {display: errors.general ? "flex" : "none"}]}>
         {errors.general}

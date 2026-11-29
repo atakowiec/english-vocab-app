@@ -17,6 +17,11 @@ describe('JwtStrategy', () => {
     await expect(strategy.validate({ sub: 5, email: 'x@y.z', typ: 'access' })).resolves.toBe(user);
   });
 
+  it('rejects access tokens issued before the last password change', async () => {
+    (usersService.findById as jest.Mock).mockResolvedValueOnce({ id: 5, tokenVersion: 3 });
+    await expect(strategy.validate({ sub: 5, email: 'x@y.z', typ: 'access', ver: 2 })).resolves.toBeNull();
+  });
+
   it('rejects refresh tokens and tokens without a type', async () => {
     await expect(strategy.validate({ sub: 5, typ: 'refresh' } as any)).resolves.toBeNull();
     await expect(strategy.validate({ sub: 5, email: 'x@y.z' } as any)).resolves.toBeNull();

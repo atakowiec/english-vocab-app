@@ -42,6 +42,10 @@ describe('UserService', () => {
       sessions: [],
       learnEntries: [],
       exp: 0,
+      tokenVersion: 0,
+      passwordResetHash: null,
+      passwordResetExpiresAt: null,
+      passwordResetAttempts: 0,
     } as User;
     (repository.findOne as jest.Mock).mockResolvedValue(user);
 

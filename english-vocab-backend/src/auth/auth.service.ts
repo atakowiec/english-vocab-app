@@ -84,7 +84,7 @@ export class AuthService {
     // Access and refresh tokens use different secrets and carry a "typ" claim,
     // so neither can be used in place of the other.
     const accessToken = await this.jwtService.signAsync(
-      { sub: user.id, email: user.email, typ: 'access' },
+      { sub: user.id, email: user.email, typ: 'access', ver: user.tokenVersion ?? 0 },
       {
         secret: this.config.get('JWT_ACCESS_SECRET', { infer: true }),
         expiresIn: ACCESS_TOKEN_TTL,
@@ -92,7 +92,7 @@ export class AuthService {
       },
     );
     const refreshToken = await this.jwtService.signAsync(
-      { sub: user.id, typ: 'refresh' },
+      { sub: user.id, typ: 'refresh', ver: user.tokenVersion ?? 0 },
       {
         secret: this.config.get('JWT_REFRESH_SECRET', { infer: true }),
         expiresIn: REFRESH_TOKEN_TTL,
@@ -130,6 +130,12 @@ export class AuthService {
     if (!user) {
       this.logger.warn(`Refresh token user not found: id=${payload.sub}`);
       throw new UnauthorizedException('User not found');
+    }
+
+    // Issued before the last password change.
+    if ((payload.ver ?? 0) !== (user.tokenVersion ?? 0)) {
+      this.logger.warn(`Outdated refresh token for user id=${user.id}`);
+      throw new UnauthorizedException('Invalid refresh token');
     }
 
     return await this.login(user);

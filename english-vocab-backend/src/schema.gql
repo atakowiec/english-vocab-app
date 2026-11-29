@@ -166,6 +166,11 @@ type Mutation {
   register(input: RegisterInput!): Boolean!
   login(input: LoginInput!): AuthPayload!
   refreshToken(refreshToken: String!): AuthPayload!
+  changePassword(input: ChangePasswordInput!): AuthPayload!
+  changeUsername(input: ChangeUsernameInput!): User!
+  deleteAccount(input: DeleteAccountInput!): Boolean!
+  requestPasswordReset(input: RequestPasswordResetInput!): Boolean!
+  resetPassword(input: ResetPasswordInput!): AuthPayload!
   saveWordReport(wordId: Int!, reason: String!): Boolean!
   startSession(mode: LearningMode!): Int!
   endSession(sessionId: Int!): SessionSummaryDto!
@@ -182,6 +187,29 @@ input RegisterInput {
 input LoginInput {
   email: String!
   password: String!
+}
+
+input ChangePasswordInput {
+  currentPassword: String!
+  newPassword: String!
+}
+
+input ChangeUsernameInput {
+  name: String!
+}
+
+input DeleteAccountInput {
+  password: String!
+}
+
+input RequestPasswordResetInput {
+  email: String!
+}
+
+input ResetPasswordInput {
+  email: String!
+  code: String!
+  newPassword: String!
 }
 
 input GivenAnswerInput {

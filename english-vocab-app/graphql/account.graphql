@@ -1,0 +1,39 @@
+mutation ChangePassword($currentPassword: String!, $newPassword: String!) {
+    changePassword(input: { currentPassword: $currentPassword, newPassword: $newPassword }) {
+        accessToken
+        refreshToken
+        user {
+            id
+            name
+            email
+        }
+    }
+}
+
+mutation ChangeUsername($name: String!) {
+    changeUsername(input: { name: $name }) {
+        id
+        name
+        email
+    }
+}
+
+mutation DeleteAccount($password: String!) {
+    deleteAccount(input: { password: $password })
+}
+
+mutation RequestPasswordReset($email: String!) {
+    requestPasswordReset(input: { email: $email })
+}
+
+mutation ResetPassword($email: String!, $code: String!, $newPassword: String!) {
+    resetPassword(input: { email: $email, code: $code, newPassword: $newPassword }) {
+        accessToken
+        refreshToken
+        user {
+            id
+            name
+            email
+        }
+    }
+}

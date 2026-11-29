@@ -145,12 +145,12 @@ describe('AuthService', () => {
       expect(payload).toEqual({ accessToken: 'access', refreshToken: 'refresh', user });
       expect(jwtService.signAsync).toHaveBeenNthCalledWith(
         1,
-        { sub: 42, email: 'u@example.com', typ: 'access' },
+        { sub: 42, email: 'u@example.com', typ: 'access', ver: 0 },
         { secret: ACCESS_SECRET, expiresIn: '1h', algorithm: 'HS256' },
       );
       expect(jwtService.signAsync).toHaveBeenNthCalledWith(
         2,
-        { sub: 42, typ: 'refresh' },
+        { sub: 42, typ: 'refresh', ver: 0 },
         { secret: REFRESH_SECRET, expiresIn: '28d', algorithm: 'HS256' },
       );
     });
@@ -190,6 +190,15 @@ describe('AuthService', () => {
 
       await expect(service.verifyRefreshToken('good.token')).rejects.toThrow(
         new UnauthorizedException('User not found'),
+      );
+    });
+
+    it('rejects refresh tokens issued before the last password change', async () => {
+      jwtService.verifyAsync.mockResolvedValue({ sub: 5, typ: 'refresh', ver: 1 });
+      userService.findById.mockResolvedValue({ id: 5, tokenVersion: 2 });
+
+      await expect(service.verifyRefreshToken('old.token')).rejects.toThrow(
+        new UnauthorizedException('Invalid refresh token'),
       );
     });
 

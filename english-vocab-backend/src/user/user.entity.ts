@@ -29,4 +29,19 @@ export class User {
 
   @Column({ default: 0 })
   exp: number;
+
+  /** Part of every token; bumped when the password changes, which signs out all other devices. */
+  @Column({ default: 0 })
+  tokenVersion: number;
+
+  /** bcrypt hash of the emailed password reset code, while a reset is pending. */
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  passwordResetHash: string | null;
+
+  @Column({ type: 'datetime', nullable: true })
+  passwordResetExpiresAt: Date | null;
+
+  /** Wrong codes entered for the pending reset; the code stops working after a few. */
+  @Column({ default: 0 })
+  passwordResetAttempts: number;
 }

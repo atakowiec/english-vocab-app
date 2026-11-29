@@ -22,6 +22,18 @@ export type AppEnv = {
   CORS_ORIGINS: string[];
 
   WORDNIK_API_KEY?: string;
+
+  /**
+   * Outgoing email (password reset codes). When SMTP_HOST is empty no email is sent; outside
+   * production the code is written to the log instead, so the flow can be tested locally.
+   */
+  SMTP_HOST: string;
+  SMTP_PORT: number;
+  /** TLS from the start (port 465); otherwise STARTTLS is used when the server offers it. */
+  SMTP_SECURE: boolean;
+  SMTP_USER: string;
+  SMTP_PASSWORD: string;
+  MAIL_FROM: string;
 };
 
 const MIN_SECRET_LENGTH = 32;
@@ -72,6 +84,11 @@ export function validateEnv(raw: Record<string, unknown>): AppEnv {
     );
   }
 
+  const smtpHost = str('SMTP_HOST', '');
+  const smtpPort = int('SMTP_PORT', 587);
+  const mailFrom = str('MAIL_FROM', '');
+  if (smtpHost && !mailFrom) errors.push('MAIL_FROM is required when SMTP_HOST is set');
+
   const env: AppEnv = {
     NODE_ENV: nodeEnv,
     PORT: int('PORT', 3000),
@@ -89,6 +106,12 @@ export function validateEnv(raw: Record<string, unknown>): AppEnv {
       .map((origin) => origin.trim())
       .filter(Boolean),
     WORDNIK_API_KEY: str('WORDNIK_API_KEY', ''),
+    SMTP_HOST: smtpHost,
+    SMTP_PORT: smtpPort,
+    SMTP_SECURE: str('SMTP_SECURE', smtpPort === 465 ? 'true' : 'false').toLowerCase() === 'true',
+    SMTP_USER: str('SMTP_USER', ''),
+    SMTP_PASSWORD: str('SMTP_PASSWORD', ''),
+    MAIL_FROM: mailFrom,
   };
 
   if (errors.length) {
