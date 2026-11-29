@@ -5,7 +5,6 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { AccountService, RESET_CODE_MAX_ATTEMPTS } from './account.service';
 import { User } from '../user/user.entity';
-import LearnEntry from '../learn-status/entity/learn-entry.entity';
 
 const PASSWORD = 'secret123';
 
@@ -16,9 +15,8 @@ describe('AccountService', () => {
     update: jest.Mock;
     increment: jest.Mock;
     exists: jest.Mock;
-    manager: { transaction: jest.Mock };
+    delete: jest.Mock;
   };
-  let manager: { delete: jest.Mock };
   let authService: { login: jest.Mock };
   let mailService: { send: jest.Mock };
   let service: AccountService;
@@ -29,6 +27,7 @@ describe('AccountService', () => {
       email: 'u@example.com',
       name: 'john',
       password: await bcrypt.hash(PASSWORD, 4),
+      timezone: 'Europe/Warsaw',
       tokenVersion: 2,
       passwordResetHash: null,
       passwordResetExpiresAt: null,
@@ -37,13 +36,12 @@ describe('AccountService', () => {
   });
 
   beforeEach(() => {
-    manager = { delete: jest.fn() };
     repo = {
       findOne: jest.fn(),
       update: jest.fn(),
       increment: jest.fn(),
       exists: jest.fn().mockResolvedValue(false),
-      manager: { transaction: jest.fn((work: (m: typeof manager) => Promise<void>) => work(manager)) },
+      delete: jest.fn(),
     };
     authService = { login: jest.fn((u: User) => Promise.resolve({ accessToken: 'a', refreshToken: 'r', user: u })) };
     mailService = { send: jest.fn() };
@@ -74,13 +72,12 @@ describe('AccountService', () => {
   describe('deleteAccount', () => {
     it('needs the right password', async () => {
       await expect(service.deleteAccount(user, 'wrong')).rejects.toThrow(BadRequestException);
-      expect(manager.delete).not.toHaveBeenCalled();
+      expect(repo.delete).not.toHaveBeenCalled();
     });
 
-    it('deletes the answers and then the user in one transaction', async () => {
+    it('deletes the user; everything else cascades in the database', async () => {
       await expect(service.deleteAccount(user, PASSWORD)).resolves.toBe(true);
-      expect(manager.delete).toHaveBeenNthCalledWith(1, LearnEntry, { user: { id: 7 } });
-      expect(manager.delete).toHaveBeenNthCalledWith(2, User, { id: 7 });
+      expect(repo.delete).toHaveBeenCalledWith({ id: 7 });
     });
   });
 

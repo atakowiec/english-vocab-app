@@ -4,7 +4,6 @@ import { Not, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { randomInt } from 'crypto';
 import { User } from '../user/user.entity';
-import LearnEntry from '../learn-status/entity/learn-entry.entity';
 import { MailService } from '../mail/mail.service';
 import { AuthService } from './auth.service';
 import { AuthPayload } from './dto/auth-payload.dto';
@@ -66,12 +65,8 @@ export class AccountService {
       throw new BadRequestException({ password: WRONG_PASSWORD });
     }
 
-    await this.usersRepo.manager.transaction(async (manager) => {
-      // Answers don't cascade from the user (they belong to sessions, and Speed Test answers have
-      // none); sessions, progress and reports do.
-      await manager.delete(LearnEntry, { user: { id: user.id } });
-      await manager.delete(User, { id: user.id });
-    });
+    // Answers, sessions, progress and reports all cascade from the user.
+    await this.usersRepo.delete({ id: user.id });
     this.logger.log(`Account deleted: user id=${user.id}`);
     return true;
   }

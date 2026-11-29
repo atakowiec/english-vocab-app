@@ -23,12 +23,13 @@ export default class LearnEntry {
   @JoinColumn({ name: 'learningSessionId' })
   session: LearningSession | null;
 
-  @ManyToOne(() => WordEntity, (word) => word.learnEntries)
+  // Answers go with their word and their user (deleting an account deletes its answers).
+  @ManyToOne(() => WordEntity, (word) => word.learnEntries, { nullable: false, onDelete: 'CASCADE' })
   @JoinColumn({ name: 'wordId' })
   word: WordEntity;
 
   // Denormalized from the session so per-user stats don't need a join.
-  @ManyToOne(() => User, (user) => user.learnEntries)
+  @ManyToOne(() => User, (user) => user.learnEntries, { nullable: false, onDelete: 'CASCADE' })
   @JoinColumn({ name: 'userId' })
   user: User;
 
