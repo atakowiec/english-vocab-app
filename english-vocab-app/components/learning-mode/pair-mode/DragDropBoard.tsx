@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Animated, PanResponder, StyleSheet, TouchableOpacity, useWindowDimensions, Vibration, View} from 'react-native';
+import {Animated, LayoutChangeEvent, PanResponder, StyleSheet, TouchableOpacity, Vibration, View} from 'react-native';
 import DraggableItem from './DraggableItem';
 import {ThemedText} from "@/components/theme/ThemedText";
 import {useThemeColors} from "@/hooks/theme/useThemeColor";
@@ -19,40 +19,55 @@ type DragDropBoardProps = {
 }
 
 type ItemDataType = {
-  initialPosition: { x: number, y: number };
+  /** Place in the tray grid (shuffled), used while the item isn't in a drop zone. */
+  slot: number;
   word: WordType;
   dropZoneIndex: number | null;
   animatedValue: Animated.ValueXY;
 }
 
-function initialPosition(index: number, width: number, height: number) {
-  return {
-    x: 10 + (index % 2 * (width / 2 - 7)),
-    y: height - 300 + (index > 1 ? 60 : 0)
-  }
-}
+type Box = { x: number, y: number, width: number, height: number };
+
+const ROW_HEIGHT = 50;
+const GAP = 8;
+const BORDER = 2;
+const TRAY_PADDING = 12;
+/** Draggables fill exactly the inside of a drop zone (within its dashed border). */
+const ITEM_HEIGHT = ROW_HEIGHT - BORDER * 2;
+const TRAY_HEIGHT = TRAY_PADDING * 2 + ROW_HEIGHT * 2 + GAP;
 
 /**
  * Pair mode `[4]`: drag the translations onto the words. Long-press a word to see its definition.
  * The board is re-mounted for every task, so its state starts fresh.
+ *
+ * All positions are relative to the board itself (never the window), and they are recomputed
+ * whenever the board's layout changes — e.g. when the feedback bar shrinks it after checking.
  */
 const DragDropBoard = ({words, revealed, onPlacementsChange}: DragDropBoardProps) => {
   const colors = useThemeColors();
-  const {width, height} = useWindowDimensions()
-  const dropZonesRef = useRef<Record<number, { x: number, y: number, width: number, height: number }>>({})
+  const [boardWidth, setBoardWidth] = useState(0);
+  const boardWidthRef = useRef(0);
+  const trayYRef = useRef<number | null>(null);
+  const dropZonesRef = useRef<Record<number, Box>>({})
   const containerRef = useRef<ViewInstance>(null)
   const zoneRefs = useRef<Record<number, ViewInstance | null>>({})
+
+  const itemWidth = (boardWidth - GAP) / 2 - BORDER * 2;
 
   // The drag targets are shuffled so the order doesn't give the answer away.
   const [itemsData, setItemsData] = useState<Record<number, ItemDataType>>(() => {
     const order = [...words].sort(() => Math.random() - 0.5);
-    return Object.fromEntries(order.map((word, index) => [word.word.id, {
+    return Object.fromEntries(order.map((word, slot) => [word.word.id, {
       word,
+      slot,
       dropZoneIndex: null,
-      initialPosition: initialPosition(index, width, height),
-      animatedValue: new Animated.ValueXY(initialPosition(index, width, height)),
+      animatedValue: new Animated.ValueXY({x: 0, y: 0}),
     }]));
   })
+  const itemsDataRef = useRef(itemsData);
+  useEffect(() => {
+    itemsDataRef.current = itemsData;
+  }, [itemsData]);
 
   const [previewWord, setPreviewWord] = useState<WordType | null>(null);
   const previewWordRef = useRef<WordType | null>(null);
@@ -84,19 +99,60 @@ const DragDropBoard = ({words, revealed, onPlacementsChange}: DragDropBoardProps
     onPlacementsChange(placements);
   }, [itemsData, words, onPlacementsChange]);
 
-  const handleDropZoneLayout = (index: number) => {
+  /** Where an item rests outside the drop zones: a 2×2 grid in the tray, aligned with the columns above. */
+  function homePosition(slot: number) {
+    const column = (boardWidthRef.current - GAP) / 2;
+    return {
+      x: (slot % 2) * (column + GAP) + BORDER,
+      y: (trayYRef.current ?? 0) + TRAY_PADDING + Math.floor(slot / 2) * (ROW_HEIGHT + GAP) + BORDER,
+    };
+  }
+
+  function zonePosition(zone: Box) {
+    return {x: zone.x + BORDER, y: zone.y + BORDER};
+  }
+
+  function targetOf(item: ItemDataType) {
+    const zone = item.dropZoneIndex === null ? undefined : dropZonesRef.current[item.dropZoneIndex];
+    return zone ? zonePosition(zone) : homePosition(item.slot);
+  }
+
+  /** Puts every item back where it belongs after the layout moved. */
+  function snapAll() {
+    if (trayYRef.current === null || !boardWidthRef.current) return;
+    for (const item of Object.values(itemsDataRef.current)) {
+      item.animatedValue.stopAnimation();
+      item.animatedValue.setValue(targetOf(item));
+    }
+  }
+
+  // A row can move inside the rows container without the zone's own frame changing (so the
+  // zone's onLayout wouldn't fire); any layout change of the board re-measures all zones.
+  function measureZones() {
     const container = containerRef.current;
     if (!container) return;
-    zoneRefs.current[index]?.measureLayout(
-      container,
-      (x, y, zoneWidth, zoneHeight) => {
-        dropZonesRef.current[index] = {x, y, width: zoneWidth, height: zoneHeight};
-      },
-      () => {
-        console.error("Failed to measure layout for drop zone", index);
-      }
-    );
-  };
+    words.forEach((_, index) => {
+      zoneRefs.current[index]?.measureLayout(
+        container,
+        (x, y, zoneWidth, zoneHeight) => {
+          dropZonesRef.current[index] = {x, y, width: zoneWidth, height: zoneHeight};
+          snapAll();
+        },
+        () => console.error("Failed to measure layout for drop zone", index),
+      );
+    });
+  }
+
+  function onBoardLayout(event: LayoutChangeEvent) {
+    boardWidthRef.current = event.nativeEvent.layout.width;
+    setBoardWidth(event.nativeEvent.layout.width);
+    measureZones();
+  }
+
+  function onTrayLayout(event: LayoutChangeEvent) {
+    trayYRef.current = event.nativeEvent.layout.y;
+    snapAll();
+  }
 
   const handleDrop = (itemId: number, dropX: number, dropY: number) => {
     if (revealed) return;
@@ -108,15 +164,16 @@ const DragDropBoard = ({words, revealed, onPlacementsChange}: DragDropBoardProps
     const draggedItem = itemsData[itemId];
     if (!draggedItem) return;
 
-    const dropZone = zones.find(zone => {
-      const midX = dropX + zone.width / 2;
-      const midY = dropY + zone.height / 2;
-      return midX >= zone.x && midX <= zone.x + zone.width && midY >= zone.y && midY <= zone.y + zone.height;
-    });
+    // The item's centre decides which zone it was dropped on.
+    const midX = dropX + itemWidth / 2;
+    const midY = dropY + ITEM_HEIGHT / 2;
+    const dropZone = zones.find(zone =>
+      midX >= zone.x && midX <= zone.x + zone.width && midY >= zone.y && midY <= zone.y + zone.height
+    );
 
     // no drop zone → return to the start position
     if (!dropZone) {
-      Animated.spring(draggedItem.animatedValue, {toValue: draggedItem.initialPosition, useNativeDriver: false}).start();
+      Animated.spring(draggedItem.animatedValue, {toValue: homePosition(draggedItem.slot), useNativeDriver: false}).start();
       setItemsData(prev => ({...prev, [itemId]: {...prev[itemId], dropZoneIndex: null}}));
       return;
     }
@@ -128,7 +185,7 @@ const DragDropBoard = ({words, revealed, onPlacementsChange}: DragDropBoardProps
       const prevLocation = prev[itemId];
       const next = {...prev, [itemId]: {...prev[itemId], dropZoneIndex}};
 
-      Animated.spring(draggedItem.animatedValue, {toValue: {x: dropZone.x, y: dropZone.y}, useNativeDriver: false}).start();
+      Animated.spring(draggedItem.animatedValue, {toValue: zonePosition(dropZone), useNativeDriver: false}).start();
 
       // Someone already in this slot swaps to where the dragged item came from.
       const occupying = Object.values(prev).find(
@@ -141,7 +198,7 @@ const DragDropBoard = ({words, revealed, onPlacementsChange}: DragDropBoardProps
 
       const targetZone = prevLocation.dropZoneIndex === null ? null : dropZonesRef.current[prevLocation.dropZoneIndex];
       Animated.spring(occupying.animatedValue, {
-        toValue: targetZone ? {x: targetZone.x, y: targetZone.y} : occupying.initialPosition,
+        toValue: targetZone ? zonePosition(targetZone) : homePosition(occupying.slot),
         useNativeDriver: false,
       }).start();
 
@@ -158,10 +215,11 @@ const DragDropBoard = ({words, revealed, onPlacementsChange}: DragDropBoardProps
   return (
     <View ref={containerRef}
           style={styles.container}
+          onLayout={onBoardLayout}
           {...pan.panHandlers}>
-      <View style={styles.rowsContainer}>
+      <View style={styles.rowsContainer} onLayout={measureZones}>
         {words.map((word, index) => (
-          <View key={word.word.id} style={styles.row}>
+          <View key={word.word.id} style={styles.row} onLayout={measureZones}>
             <TouchableOpacity
               style={[styles.leftBox, {backgroundColor: colors.background_blue_2}]}
               onLongPress={() => onWordLongPress(word)}
@@ -174,21 +232,21 @@ const DragDropBoard = ({words, revealed, onPlacementsChange}: DragDropBoardProps
             <View ref={(ref) => {
               zoneRefs.current[index] = ref;
             }}
-                  style={[styles.dropZone, {backgroundColor: colors.background_blue_3, borderColor: colors.background_blue_2}]}
-                  onLayout={() => handleDropZoneLayout(index)}>
-            </View>
+                  style={[styles.dropZone, {backgroundColor: colors.background_blue_3, borderColor: colors.background_blue_2}]}/>
           </View>
         ))}
       </View>
 
-      <View style={styles.bottomArea}/>
+      <View style={styles.tray} onLayout={onTrayLayout}/>
 
-      {Object.values(itemsData).map((option) => (
+      {boardWidth > 0 && Object.values(itemsData).map((option) => (
         <DraggableItem
           key={option.word.word.id}
           item={option.word}
           onDrop={handleDrop}
           pan={option.animatedValue}
+          width={itemWidth}
+          height={ITEM_HEIGHT}
           revealAnswer={revealed}
           valid={option.dropZoneIndex != null && option.word.word.id === words[option.dropZoneIndex].word.id}
         />
@@ -224,16 +282,16 @@ const DragDropBoard = ({words, revealed, onPlacementsChange}: DragDropBoardProps
 
 const styles = StyleSheet.create({
   container: {flex: 1},
-  rowsContainer: {flex: 2, paddingVertical: 10, gap: 8, justifyContent: "center"},
+  rowsContainer: {flex: 1, paddingVertical: 10, gap: GAP, justifyContent: "center"},
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 8,
+    gap: GAP,
   },
   leftBox: {
     flex: 1,
-    height: 50,
+    height: ROW_HEIGHT,
     borderTopLeftRadius: 15,
     borderBottomLeftRadius: 15,
     justifyContent: 'center',
@@ -242,14 +300,14 @@ const styles = StyleSheet.create({
   },
   dropZone: {
     flex: 1,
-    height: 50,
+    height: ROW_HEIGHT,
     borderTopRightRadius: 15,
     borderBottomRightRadius: 15,
-    borderWidth: 2,
+    borderWidth: BORDER,
     borderStyle: "dashed",
   },
-  bottomArea: {
-    flex: 1,
+  tray: {
+    height: TRAY_HEIGHT,
   },
   previewBox: {
     position: 'absolute',

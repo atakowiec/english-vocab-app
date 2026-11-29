@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, TouchableOpacity, View} from "react-native";
+import {ActivityIndicator, KeyboardAvoidingView, StyleSheet, TouchableOpacity, View} from "react-native";
 import {router} from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {useLearningModeContext} from "@/context/LearningModeContext";
@@ -105,7 +105,7 @@ export function LearningMode() {
 
   return (
     <ThemedView style={styles.screen}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.screen}>
+      <KeyboardAvoidingView behavior="padding" style={styles.screen}>
         <View style={styles.header}>
           <TouchableOpacity activeOpacity={0.6} onPress={() => setQuitVisible(true)}
                             style={[styles.closeButton, {backgroundColor: colors.background_blue_2}]}>

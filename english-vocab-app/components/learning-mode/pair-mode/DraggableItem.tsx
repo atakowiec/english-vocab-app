@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Animated, PanResponder, StyleSheet, useWindowDimensions} from 'react-native';
+import {Animated, PanResponder, StyleSheet} from 'react-native';
 import {useThemeColors} from "@/hooks/theme/useThemeColor";
 import {WordType} from "@/context/GlobalLearningContext";
 import FontAwesome from "@expo/vector-icons/FontAwesome";
@@ -8,12 +8,13 @@ type DraggableItemProps = {
   item: WordType;
   onDrop: (id: number, x: number, y: number) => void;
   pan: Animated.ValueXY;
+  width: number;
+  height: number;
   revealAnswer: boolean;
   valid: boolean;
 }
 
-const DraggableItem = ({item, onDrop, pan, revealAnswer, valid}: DraggableItemProps) => {
-  const {width} = useWindowDimensions()
+const DraggableItem = ({item, onDrop, pan, width, height, revealAnswer, valid}: DraggableItemProps) => {
   const colors = useThemeColors();
 
   const [animatedPadding] = useState(() => new Animated.Value(0));
@@ -116,7 +117,8 @@ const DraggableItem = ({item, onDrop, pan, revealAnswer, valid}: DraggableItemPr
         styles.draggableItem,
         {
           backgroundColor: colors.background_blue_3,
-          width: width / 2 - 15,
+          width,
+          height,
           zIndex: isDragging ? 1000 : 10,
           transform: [{scale}]
         }
@@ -141,17 +143,16 @@ const DraggableItem = ({item, onDrop, pan, revealAnswer, valid}: DraggableItemPr
 const styles = StyleSheet.create({
   draggableItem: {
     position: 'absolute',
-    height: 50,
-    padding: 15,
+    paddingHorizontal: 10,
     backgroundColor: '#007AFF',
-    borderRadius: 15,
+    borderRadius: 13,
     zIndex: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   icon: {
     position: 'absolute',
-    top: 12,
+    top: 11,
     left: 10,
     zIndex: 100,
   }
