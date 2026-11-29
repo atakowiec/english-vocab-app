@@ -2,6 +2,7 @@ import {ReactNode, useEffect, useState} from "react";
 import {Animated, StyleProp, StyleSheet, TouchableOpacity, View, ViewStyle} from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {haptics} from "@/utils/haptics";
+import SpeakButton from "@/components/SpeakButton";
 import {ThemedText} from "@/components/theme/ThemedText";
 import ThemedButton from "@/components/theme/ThemedButton";
 import {useThemeColors} from "@/hooks/theme/useThemeColor";
@@ -135,11 +136,14 @@ export function Lifebuoys({items, onReveal, disabled}: { items: Lifebuoy[]; onRe
 }
 
 /** Slides up after a task is answered: result, the right answer when wrong, and Continue. */
-export function FeedbackBar({correct, title, detail, onContinue}: {
+export function FeedbackBar({correct, title, detail, onContinue, speakText, autoSpeak}: {
   correct: boolean
   title: string
   detail?: string
   onContinue: () => void
+  /** English word to offer (and with autoSpeak, play) a pronunciation for. */
+  speakText?: string
+  autoSpeak?: boolean
 }) {
   const colors = useThemeColors();
   const [value] = useState(() => new Animated.Value(0));
@@ -162,6 +166,7 @@ export function FeedbackBar({correct, title, detail, onContinue}: {
           <ThemedText type="defaultSemiBold">{title}</ThemedText>
           {detail ? <ThemedText type="small" colorKey="text_secondary">{detail}</ThemedText> : null}
         </View>
+        {speakText ? <SpeakButton text={speakText} autoPlay={autoSpeak}/> : null}
       </View>
       <ThemedButton onPress={onContinue} style={styles.feedbackButton}>
         <ThemedText colorKey="background_blue_1" style={{fontWeight: "600"}}>Continue</ThemedText>

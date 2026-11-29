@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet } from "react-native";
+import { useRouter } from "expo-router";
 import Constants from "expo-constants";
 import { ThemedView } from "@/components/theme/ThemedView";
 import { ScreenHeader, SettingsPicker, SettingsRow, SettingsSection, SettingsSwitchRow } from "@/components/settings/SettingsUI";
@@ -7,15 +9,38 @@ import { useAuth } from "@/context/AuthContext";
 import { DAILY_GOAL_PREFERENCE_KEY, DAILY_GOALS, toDailyGoal } from "@/constants/dailyGoal";
 import { SESSION_SIZE_PREFERENCE_KEY, SESSION_SIZES, toSessionSize } from "@/context/LearningModeContext";
 import { HAPTICS_PREFERENCE_KEY } from "@/utils/haptics";
+import {
+  getEnglishVoices,
+  speak,
+  SPEECH_AUTOPLAY_PREFERENCE_KEY,
+  SPEECH_RATE_PREFERENCE_KEY,
+  SPEECH_RATES,
+  SpeechRate,
+  toSpeechRate,
+  VOICE_PREFERENCE_KEY,
+  VoiceOption
+} from "@/utils/speech";
+
+const RATE_LABEL: Record<SpeechRate, string> = { slow: "Slow", normal: "Normal", fast: "Fast" };
 
 export default function SettingsScreen() {
   const { getPreference, setPreference } = usePreferences();
   const { user, signOut } = useAuth();
+  const router = useRouter();
+  const [voices, setVoices] = useState<VoiceOption[]>([]);
+
+  useEffect(() => {
+    getEnglishVoices().then(setVoices);
+  }, []);
 
   // Read on every render: preferences load asynchronously.
   const dailyGoal = toDailyGoal(getPreference(DAILY_GOAL_PREFERENCE_KEY));
   const sessionSize = toSessionSize(getPreference(SESSION_SIZE_PREFERENCE_KEY));
   const hapticsEnabled = getPreference<boolean>(HAPTICS_PREFERENCE_KEY, true) !== false;
+  const speechRate = toSpeechRate(getPreference(SPEECH_RATE_PREFERENCE_KEY));
+  const autoPlay = getPreference<boolean>(SPEECH_AUTOPLAY_PREFERENCE_KEY, true) !== false;
+  const storedVoice = getPreference<string | null>(VOICE_PREFERENCE_KEY, null);
+  const voice = voices.find(option => option.id === storedVoice) ?? voices[0];
 
   return (
     <ThemedView style={styles.screen}>
@@ -28,6 +53,20 @@ export default function SettingsScreen() {
           <SettingsPicker icon="layers-outline" label="Words per session" description="Default length of a Learning Mode session"
                           options={SESSION_SIZES} value={sessionSize}
                           onChange={value => setPreference(SESSION_SIZE_PREFERENCE_KEY, value)}/>
+        </SettingsSection>
+
+        <SettingsSection title="Pronunciation">
+          <SettingsRow icon="mic-outline" label="Voice" value={voice ? voice.name : "Default"}
+                       onPress={() => router.push("/(app)/settings/voice")}/>
+          <SettingsPicker icon="speedometer-outline" label="Speaking speed"
+                          options={SPEECH_RATES} value={speechRate} format={rate => RATE_LABEL[rate]}
+                          onChange={rate => {
+                            setPreference(SPEECH_RATE_PREFERENCE_KEY, rate);
+                            // The helper picks up the new rate on the next render; wait for it.
+                            setTimeout(() => void speak("pronunciation"), 50);
+                          }}/>
+          <SettingsSwitchRow icon="play-circle-outline" label="Auto-play" description="Say the word after each answer"
+                             value={autoPlay} onValueChange={value => setPreference(SPEECH_AUTOPLAY_PREFERENCE_KEY, value)}/>
         </SettingsSection>
 
         <SettingsSection title="Feedback">

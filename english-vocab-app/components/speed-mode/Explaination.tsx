@@ -1,9 +1,10 @@
-import { Animated, ScrollView } from "react-native";
+import { Animated, ScrollView, View } from "react-native";
 import { ThemedText } from "../theme/ThemedText";
 import { useThemeColors } from "@/hooks/theme/useThemeColor";
 import { useSpeedModeData, WordType } from "@/context/SpeedModeContext";
 import { styles } from "@/styles/speed-test"
 import { useEffect, useRef } from "react";
+import SpeakButton from "@/components/SpeakButton";
 
 type Props = {
   word?: WordType;
@@ -44,7 +45,13 @@ export default function Explaination({ word, dummy = false }: Props) {
       transform: [{ translateY }],
     }]}>
       <ScrollView style={{ marginBottom: 10 }}>
-        <ThemedText type={"defaultSemiBold"}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <ThemedText type={"defaultSemiBold"} style={{ flex: 1 }}>
+            {word.word.word_en}
+          </ThemedText>
+          <SpeakButton text={word.word.word_en} size="small"/>
+        </View>
+        <ThemedText type={"defaultSemiBold"} style={{ marginTop: 10 }}>
           Definition:
         </ThemedText>
         <ThemedText type={"small"} colorKey={"text_secondary"}>

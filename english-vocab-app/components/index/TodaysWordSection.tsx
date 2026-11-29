@@ -6,6 +6,7 @@ import { useLazyQuery } from "@apollo/client/react";
 import { WordOfTheDayDocument, WordOfTheDayQuery } from "@/graphql/gql-generated";
 import { useEffect, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import SpeakButton from "@/components/SpeakButton";
 
 type WordType = WordOfTheDayQuery["wordOfTheDay"]
 
@@ -84,9 +85,12 @@ export default function TodaysWordSection() {
           <FontAwesome6 name="book" size={34} color="white"/>
         </View>
         <View style={{flex: 1}}>
-          <ThemedText type={"default"}>
-            Word of the day
-          </ThemedText>
+          <View style={{flexDirection: "row", alignItems: "center", justifyContent: "space-between"}}>
+            <ThemedText type={"default"}>
+              Word of the day
+            </ThemedText>
+            {word?.word_en ? <SpeakButton text={word.word_en} size="small"/> : null}
+          </View>
           <View style={{gap: 2}}>
             <ThemedText type={"small"} colorKey={"accent_blue"}>
               {word?.word_en ?? "..."} {word?.type ? `(${word?.type})` : null}

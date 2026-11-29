@@ -49,7 +49,7 @@ export default function ProfileScreen() {
             Your progress at a glance.
           </ThemedText>
         </View>
-        <TouchableOpacity activeOpacity={0.6} onPress={() => router.push("/(app)/settings")}
+        <TouchableOpacity activeOpacity={0.6} onPress={() => router.push("/(app)/settings/index")}
                           accessibilityLabel="Settings"
                           style={[styles.settingsButton, { backgroundColor: colors.background_blue_2 }]}>
           <Ionicons name="settings-outline" size={24} color={colors.text_primary}/>

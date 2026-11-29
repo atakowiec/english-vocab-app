@@ -18,6 +18,8 @@ import PairModeScreen from "@/components/learning-mode/PairModeScreen";
 import SpeedCheckScreen from "@/components/learning-mode/SpeedCheckScreen";
 import LearningRecap from "@/components/learning-mode/LearningRecap";
 import {Chip, FeedbackBar} from "@/components/learning-mode/ui";
+import {usePreferences} from "@/context/PreferencesContext";
+import {SPEECH_AUTOPLAY_PREFERENCE_KEY} from "@/utils/speech";
 
 const PHASE_LABEL: Record<Phase, string> = {
   INTRO: "New words",
@@ -62,6 +64,8 @@ export function LearningMode() {
   const {status, phase, task, words, feedback, next, canMarkKnown, markKnown, restart, progress} = useLearningModeContext();
   const {flushAnswers} = useGlobalLearningContext();
   const [quitVisible, setQuitVisible] = useState(false);
+  const {getPreference} = usePreferences();
+  const autoSpeak = getPreference<boolean>(SPEECH_AUTOPLAY_PREFERENCE_KEY, true) !== false;
 
 
   if (status === "finished") {
@@ -142,7 +146,8 @@ export function LearningMode() {
       </KeyboardAvoidingView>
 
       {feedback && (
-        <FeedbackBar key={`feedback-${task?.id}`} correct={allCorrect} title={feedbackTitle} detail={feedbackDetail} onContinue={next}/>
+        <FeedbackBar key={`feedback-${task?.id}`} correct={allCorrect} title={feedbackTitle} detail={feedbackDetail} onContinue={next}
+                     speakText={feedback.length === 1 ? firstWord?.word.word_en : undefined} autoSpeak={autoSpeak}/>
       )}
 
       <ThemedModal

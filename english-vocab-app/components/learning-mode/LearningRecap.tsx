@@ -8,6 +8,7 @@ import CircleProgress from "@/components/index/CircleProgress";
 import {useThemeColors} from "@/hooks/theme/useThemeColor";
 import {FadeIn} from "@/components/learning-mode/ui";
 import {HOME_ROUTE} from "@/constants/routes";
+import SpeakButton from "@/components/SpeakButton";
 
 type RecapWord = { id: number; word_en: string; word_pl: string }
 
@@ -37,6 +38,7 @@ function WordList({title, icon, color, words, right}: {
       </View>
       {words.map(word => (
         <View key={word.id} style={styles.wordRow}>
+          <SpeakButton text={word.word_en} size="small" bare/>
           <ThemedText style={{flex: 1}}>{word.word_en}</ThemedText>
           <ThemedText colorKey="text_secondary" style={{flex: 1}}>{word.word_pl}</ThemedText>
           {right && <ThemedText type="small" colorKey="accent_blue">{right(word)}</ThemedText>}
@@ -133,7 +135,7 @@ const styles = StyleSheet.create({
   stat: {flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 15},
   section: {padding: 16, borderRadius: 20, gap: 8},
   sectionHeader: {flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4},
-  wordRow: {flexDirection: "row", alignItems: "center", gap: 10},
+  wordRow: {flexDirection: "row", alignItems: "center", gap: 8},
   buttons: {flexDirection: "row", gap: 10},
   button: {flex: 1, alignItems: "center", justifyContent: "center"},
   primary: {flexDirection: "row", gap: 8},

@@ -1,6 +1,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { HAPTICS_PREFERENCE_KEY, setHapticsEnabled } from "@/utils/haptics";
+import { setSpeechSettings, SPEECH_RATE_PREFERENCE_KEY, toSpeechRate, VOICE_PREFERENCE_KEY } from "@/utils/speech";
 
 type Preferences = { [key: string]: unknown };
 
@@ -53,9 +54,15 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  // Haptics are triggered outside React (in callbacks), so the switch is mirrored into the helper.
+  // Haptics and speech are triggered outside React (in callbacks), so their settings are mirrored
+  // into the helpers.
   useEffect(() => {
     setHapticsEnabled(preferences[HAPTICS_PREFERENCE_KEY] !== false);
+    const voice = preferences[VOICE_PREFERENCE_KEY];
+    setSpeechSettings({
+      voice: typeof voice === "string" ? voice : null,
+      rate: toSpeechRate(preferences[SPEECH_RATE_PREFERENCE_KEY]),
+    });
   }, [preferences]);
 
   function getPreference<T>(key: string, defaultValue?: T): T {
