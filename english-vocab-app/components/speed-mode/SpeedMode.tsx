@@ -2,7 +2,7 @@ import {useEffect, useState} from "react";
 import {useSpeedModeData} from "@/context/SpeedModeContext";
 import {ThemedView} from "@/components/theme/ThemedView";
 import RectProgressBar from "@/components/RectProgressBar";
-import {Dimensions} from "react-native";
+import {BackHandler, Dimensions, View} from "react-native";
 import MainQuestionScreen from "@/components/speed-mode/MainQuestionScreen";
 import CountdownScreen from "@/components/speed-mode/CountdownScreen";
 import DummyQuestionScreen from "@/components/speed-mode/DummyQuestionScreen";
@@ -11,14 +11,28 @@ import { ThemedText } from "@/components/theme/ThemedText";
 import ThemedButton from "@/components/theme/ThemedButton";
 import { router } from "expo-router";
 import React from "react";
-import { HOME_ROUTE } from "@/constants/routes";
+import ThemedModal from "@/components/Modal";
+import SpeedResults from "@/components/speed-mode/SpeedResults";
+import { useThemeColors } from "@/hooks/theme/useThemeColor";
 
 const {height, width} = Dimensions.get("window");
 
 export default function SpeedMode() {
   const [countdown, setCountdown] = useState(5);
-  const { setProgressData, progressData, started, setStage, progressCallback, answerTime, currentWord, sessionComplete, score, newBest, loadError, retryLoading } = useSpeedModeData()
+  const colors = useThemeColors()
+  const { setProgressData, progressData, started, setStage, progressCallback, answerTime, currentWord, sessionComplete, score, endRun, loadError, retryLoading } = useSpeedModeData()
   const hasQuestion = !!currentWord
+  const [confirmEnd, setConfirmEnd] = useState(false)
+
+  // Android back button: ask before ending the run instead of leaving mid-question.
+  useEffect(() => {
+    if (!started || sessionComplete) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      setConfirmEnd(true)
+      return true
+    })
+    return () => subscription.remove()
+  }, [started, sessionComplete])
 
   useEffect(() => {
     // Don't count down while the first questions are still loading.
@@ -51,13 +65,7 @@ export default function SpeedMode() {
 
   return (
     <ThemedView style={{ flex: 1 }}>
-      {sessionComplete ? <ThemedView style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 18 }}>
-        <ThemedText type="title">Session complete</ThemedText>
-        <ThemedText type="subtitle">{score.correct} / {score.total} correct</ThemedText>
-        {newBest && <ThemedText type="defaultSemiBold" style={{ color: "#F2C94C" }}>🏆 New best score!</ThemedText>}
-        <ThemedButton onPress={() => router.replace("/(app)/modes/speed-mode-lobby")}>Play again</ThemedButton>
-        <ThemedButton type="secondary" onPress={() => router.replace(HOME_ROUTE)}>Back to home</ThemedButton>
-      </ThemedView> : !currentWord ? <ThemedView style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}>
+      {sessionComplete ? <SpeedResults/> : !currentWord ? <ThemedView style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}>
         <ThemedText type="subtitle">{loadError ? "Could not load questions" : "Loading questions…"}</ThemedText>
         {loadError && <ThemedButton onPress={retryLoading}>Try again</ThemedButton>}
         <ThemedButton type="secondary" onPress={() => router.back()}>Go back</ThemedButton>
@@ -69,10 +77,33 @@ export default function SpeedMode() {
                        callback={progressCallback}
                        running={!progressData.stopped}
                        duration={progressData.duration}/>
-      {started && <MainQuestionScreen/>}
+      {started && <MainQuestionScreen onEnd={() => setConfirmEnd(true)}/>}
       {started && <DummyQuestionScreen/>}
       {!started && <CountdownScreen count={countdown} skipCountdown={skipCountdown}/>}
       </>}
+      <ThemedModal visible={confirmEnd && !sessionComplete} onClose={() => setConfirmEnd(false)} allowBackdropClose
+                   title="End this run?"
+                   actions={
+                     <View style={{ flexDirection: "row", gap: 10 }}>
+                       <ThemedButton type="secondary" size="medium" onPress={() => setConfirmEnd(false)}
+                                     style={{ flex: 1, alignItems: "center", backgroundColor: colors.background_blue_3 }}>
+                         <ThemedText>Keep playing</ThemedText>
+                       </ThemedButton>
+                       <ThemedButton size="medium" style={{ flex: 1, alignItems: "center", backgroundColor: colors.red }}
+                                     onPress={() => {
+                                       setConfirmEnd(false)
+                                       endRun()
+                                     }}>
+                         <ThemedText style={{ fontWeight: "600" }}>End run</ThemedText>
+                       </ThemedButton>
+                     </View>
+                   }>
+        <ThemedText colorKey="text_secondary">
+          {score.total > 0
+            ? `${score.correct} of ${score.total} right so far. The clock keeps ticking while you decide.`
+            : "You haven't answered anything yet."}
+        </ThemedText>
+      </ThemedModal>
     </ThemedView>
   );
 }

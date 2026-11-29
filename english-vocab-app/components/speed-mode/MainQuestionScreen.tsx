@@ -12,7 +12,12 @@ import {useEffect, useRef} from "react";
 import {useReportContext} from "@/context/ReportContext";
 
 
-export default function MainQuestionScreen() {
+type Props = {
+  /** Asks whether to end the (endless) run. */
+  onEnd: () => void
+}
+
+export default function MainQuestionScreen({onEnd}: Props) {
   const colors = useThemeColors()
   const {currentWord, setProgressData, progressData, stage} = useSpeedModeData()
   const {showReportModal} = useReportContext()
@@ -53,12 +58,18 @@ export default function MainQuestionScreen() {
       zIndex: 10,
     }]}>
       <View style={styles.optionsBox}>
-        <ThemedView colorKey={"background_blue_3"} style={[styles.streakBox]}>
-          <Ionicons name="flame-sharp" size={26} color="#F29D38"/>
-          <ThemedText style={{fontSize: 19}}>
-            {streak}
-          </ThemedText>
-        </ThemedView>
+        <View style={styles.optionsBox}>
+          <TouchableOpacity style={[styles.optionButton, {backgroundColor: colors.background_blue_3}]}
+                            onPress={onEnd} activeOpacity={0.8} accessibilityLabel="End run">
+            <MaterialIcons name="close" size={24} color="white"/>
+          </TouchableOpacity>
+          <ThemedView colorKey={"background_blue_3"} style={[styles.streakBox]}>
+            <Ionicons name="flame-sharp" size={26} color="#F29D38"/>
+            <ThemedText style={{fontSize: 19}}>
+              {streak}
+            </ThemedText>
+          </ThemedView>
+        </View>
         <View style={styles.optionsBox}>
           {canPause && <TouchableOpacity style={[styles.optionButton, {backgroundColor: colors.background_blue_3}]}
                                          onPress={toggle}

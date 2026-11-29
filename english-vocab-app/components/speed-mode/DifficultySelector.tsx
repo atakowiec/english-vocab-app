@@ -2,13 +2,13 @@ import { StyleSheet, TouchableOpacity, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { ThemedText } from "@/components/theme/ThemedText";
 import { useThemeColors } from "@/hooks/theme/useThemeColor";
-import { ANSWER_TIME, BestScores, DIFFICULTIES, Difficulty, DIFFICULTY_INFO, SESSION_LENGTH } from "@/constants/speedMode";
+import { ANSWER_TIME, BestStreaks, DIFFICULTIES, Difficulty, DIFFICULTY_INFO } from "@/constants/speedMode";
 import { haptics } from "@/utils/haptics";
 
 type Props = {
   difficulty: Difficulty
   setDifficulty: (difficulty: Difficulty) => void
-  bestScores: BestScores
+  bestStreaks: BestStreaks
 }
 
 const ICONS: Record<Difficulty, keyof typeof Ionicons.glyphMap> = {
@@ -17,15 +17,15 @@ const ICONS: Record<Difficulty, keyof typeof Ionicons.glyphMap> = {
   hard: "flame-outline",
 };
 
-/** One card per difficulty: time per answer and the best score on it. */
-export const DifficultySelector = ({ difficulty, setDifficulty, bestScores }: Props) => {
+/** One card per difficulty: time per answer and the best streak on it. */
+export const DifficultySelector = ({ difficulty, setDifficulty, bestStreaks }: Props) => {
   const colors = useThemeColors();
 
   return (
     <View style={styles.row} accessibilityRole="radiogroup">
       {DIFFICULTIES.map(option => {
         const selected = option === difficulty;
-        const best = bestScores[option];
+        const best = bestStreaks[option];
         return (
           <TouchableOpacity key={option} activeOpacity={0.8} accessibilityRole="radio" accessibilityState={{ selected }}
                             onPress={() => {
@@ -43,7 +43,7 @@ export const DifficultySelector = ({ difficulty, setDifficulty, bestScores }: Pr
             <View style={[styles.best, { backgroundColor: selected ? "rgba(3, 21, 37, 0.15)" : colors.background_blue_3 }]}>
               <Ionicons name="trophy" size={11} color={selected ? colors.background_blue_1 : "#F2C94C"}/>
               <ThemedText type="small" colorKey={selected ? "background_blue_1" : "text_secondary"} style={styles.bestText}>
-                {best === undefined ? "–" : `${best}/${SESSION_LENGTH}`}
+                {best === undefined ? "–" : `${best} in a row`}
               </ThemedText>
             </View>
           </TouchableOpacity>

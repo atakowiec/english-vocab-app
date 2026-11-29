@@ -3,12 +3,13 @@ import {usePreferences} from "@/context/PreferencesContext";
 import {useUserDataStore} from "@/hooks/store/userDataStore";
 import {GameStage, ProgressData, toQuestion, useGlobalLearningContext, WordType} from "@/context/GlobalLearningContext";
 import {useReportContext} from "@/context/ReportContext";
+import {router} from "expo-router";
 import {
   ANSWER_TIME,
-  BEST_SCORES_PREFERENCE_KEY,
+  BEST_STREAKS_PREFERENCE_KEY,
+  Difficulty,
   DIFFICULTY_PREFERENCE_KEY,
-  SESSION_LENGTH,
-  toBestScores,
+  toBestStreaks,
   toDifficulty
 } from "@/constants/speedMode";
 
@@ -27,8 +28,14 @@ type SpeedModeContextData = {
   onAnswerClick: (answer: string) => void;
   sessionComplete: boolean;
   score: { correct: number; total: number };
-  /** The finished run beat the previous best score on this difficulty. */
+  difficulty: Difficulty;
+  /** Correct answers in a row in this run: right now, and the longest so far. */
+  runStreak: number;
+  bestRunStreak: number;
+  /** The finished run beat the previous best streak on this difficulty. */
   newBest: boolean;
+  /** Ends the endless run: shows the results, or leaves when nothing was answered yet. */
+  endRun: () => void;
   showReportModal: () => void;
   /** True when loading questions failed and nothing is left in the queue. */
   loadError: boolean;
@@ -62,6 +69,8 @@ export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
   } = useGlobalLearningContext()
   const [sessionComplete, setSessionComplete] = useState(false)
   const [newBest, setNewBest] = useState(false)
+  const [runStreak, setRunStreak] = useState(0)
+  const [bestRunStreak, setBestRunStreak] = useState(0)
 
   useEffect(() => {
     setAnswerTime(answerTime)
@@ -79,26 +88,41 @@ export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
 
   const record = useCallback((word: WordType, answer: string) => {
     const correct = recordAnswer(toQuestion(word), answer, "SPEED_TEST")
+    const streak = correct ? runStreak + 1 : 0
+    setRunStreak(streak)
+    setBestRunStreak(best => Math.max(best, streak))
     userData.set({
       speedModeProgress: {
         ...userData.speedModeProgress,
         streak: correct ? userData.speedModeProgress.streak + 1 : 0,
       },
     });
-  }, [recordAnswer, userData]);
+  }, [recordAnswer, userData, runStreak]);
 
   const complete = useCallback(() => {
-    const bestScores = toBestScores(getPreference(BEST_SCORES_PREFERENCE_KEY));
-    const previous = bestScores[difficulty];
-    if (previous === undefined || score.correct > previous) {
-      setPreference(BEST_SCORES_PREFERENCE_KEY, {...bestScores, [difficulty]: score.correct});
+    const bestStreaks = toBestStreaks(getPreference(BEST_STREAKS_PREFERENCE_KEY));
+    const previous = bestStreaks[difficulty] ?? 0;
+    if (bestRunStreak > previous) {
+      setPreference(BEST_STREAKS_PREFERENCE_KEY, {...bestStreaks, [difficulty]: bestRunStreak});
       // The first run on a difficulty sets the bar, it isn't a record yet.
-      setNewBest(previous !== undefined);
+      setNewBest(bestStreaks[difficulty] !== undefined);
     }
     setSessionComplete(true);
     setStage("counting");
+    setProgressData(previousData => ({...previousData, stopped: true}));
     void finishSession();
-  }, [setStage, finishSession, getPreference, setPreference, difficulty, score.correct]);
+  }, [setStage, setProgressData, finishSession, getPreference, setPreference, difficulty, bestRunStreak]);
+
+  const endRun = useCallback(() => {
+    if (sessionComplete) return;
+    if (score.total === 0) {
+      // Nothing to show: just leave (the session is closed on the server).
+      void finishSession();
+      router.back();
+      return;
+    }
+    complete();
+  }, [sessionComplete, score.total, finishSession, complete]);
 
   const onProgressEnd = useCallback(() => {
     if (sessionComplete) return;
@@ -114,7 +138,9 @@ export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
       setProgressData({target: 1, duration: 3000})
     }
     if (stage === "explaination_fade_in") {
-      if (score.total >= SESSION_LENGTH) {
+      // The run goes on until the player ends it. The queue refills in the background; it only
+      // runs dry if refilling keeps failing, and then the run ends with what was played.
+      if (wordsQueue.length <= 1) {
         complete();
         return;
       }
@@ -126,7 +152,7 @@ export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
       setStage("answering")
       setProgressData({target: 0, duration: answerTime * 1000})
     }
-  }, [stage, answerTime, wordsQueue, sessionComplete, score.total, record, complete, nextWord, setStage, setProgressData])
+  }, [stage, answerTime, wordsQueue, sessionComplete, record, complete, nextWord, setStage, setProgressData])
 
   const onAnswerClick = (answer: string) => {
     const word = wordsQueue[0];
@@ -153,7 +179,11 @@ export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
       onAnswerClick,
       sessionComplete,
       score,
+      difficulty,
+      runStreak,
+      bestRunStreak,
       newBest,
+      endRun,
       showReportModal,
       loadError,
       retryLoading: () => void startSession("SPEED_TEST"),

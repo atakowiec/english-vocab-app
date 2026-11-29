@@ -13,12 +13,11 @@ import { router } from "expo-router";
 import { useUserDataStore } from "@/hooks/store/userDataStore";
 import {
   ANSWER_TIME,
-  BEST_SCORES_PREFERENCE_KEY,
+  BEST_STREAKS_PREFERENCE_KEY,
   Difficulty,
   DIFFICULTY_INFO,
   DIFFICULTY_PREFERENCE_KEY,
-  SESSION_LENGTH,
-  toBestScores,
+  toBestStreaks,
   toDifficulty
 } from "@/constants/speedMode";
 import { useGlobalLearningContext } from "@/context/GlobalLearningContext";
@@ -58,7 +57,7 @@ export default function SpeedModeLobby() {
   // asynchronously, so a copy taken on the first render would always be the default.
   const difficulty = toDifficulty(getPreference(DIFFICULTY_PREFERENCE_KEY))
   const setDifficulty = (value: Difficulty) => setPreference(DIFFICULTY_PREFERENCE_KEY, value)
-  const bestScores = toBestScores(getPreference(BEST_SCORES_PREFERENCE_KEY))
+  const bestStreaks = toBestStreaks(getPreference(BEST_STREAKS_PREFERENCE_KEY))
   const { startSession } = useGlobalLearningContext()
 
   const time = ANSWER_TIME[difficulty]
@@ -90,7 +89,7 @@ export default function SpeedModeLobby() {
           <View style={{ alignItems: "center", gap: 4 }}>
             <ThemedText type="title">Speed Test</ThemedText>
             <ThemedText colorKey="text_secondary">
-              {SESSION_LENGTH} words · {DIFFICULTY_INFO[difficulty].tagline.toLowerCase()}
+              Endless run · {DIFFICULTY_INFO[difficulty].tagline.toLowerCase()}
             </ThemedText>
           </View>
         </View>
@@ -104,12 +103,12 @@ export default function SpeedModeLobby() {
             <Stat value={progress.correctAnswers} label="correct"/>
           </View>
 
-          <DifficultySelector difficulty={difficulty} setDifficulty={setDifficulty} bestScores={bestScores}/>
+          <DifficultySelector difficulty={difficulty} setDifficulty={setDifficulty} bestStreaks={bestStreaks}/>
 
           <View style={[styles.rules, { backgroundColor: colors.background_blue_2 }]}>
             <Rule icon="grid-outline" text="One word, four answers: pick the right translation."/>
             <Rule icon="timer-outline" text={`Answer within ${time} seconds or the question is lost.`}/>
-            <Rule icon="flame-outline" text="Every correct answer grows your streak; a miss resets it."/>
+            <Rule icon="flame-outline" text="Go as long as you like and beat your best streak. End the run any time."/>
           </View>
 
           <ThemedButton style={styles.startButton} onPress={start}>

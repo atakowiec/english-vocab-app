@@ -10,9 +10,6 @@ export const ANSWER_TIME: Record<Difficulty, number> = {
   easy: 10,
 };
 
-/** Questions in one Speed Test run. */
-export const SESSION_LENGTH = 10;
-
 export const DIFFICULTIES: Difficulty[] = ["easy", "medium", "hard"];
 
 export const DIFFICULTY_INFO: Record<Difficulty, { label: string; tagline: string }> = {
@@ -21,13 +18,16 @@ export const DIFFICULTY_INFO: Record<Difficulty, { label: string; tagline: strin
   hard: { label: "Hard", tagline: "Pure reflex" },
 };
 
-/** Best score (correct answers of SESSION_LENGTH) per difficulty, kept on the device. */
-export const BEST_SCORES_PREFERENCE_KEY = "speed-test-best-scores";
-export type BestScores = Partial<Record<Difficulty, number>>;
+/**
+ * Best run per difficulty, kept on the device: the most correct answers in a row in one run (a
+ * run is endless, so a total would only measure how long someone played).
+ */
+export const BEST_STREAKS_PREFERENCE_KEY = "speed-test-best-streaks";
+export type BestStreaks = Partial<Record<Difficulty, number>>;
 
-export function toBestScores(value: unknown): BestScores {
+export function toBestStreaks(value: unknown): BestStreaks {
   if (!value || typeof value !== "object") return {};
-  const scores: BestScores = {};
+  const scores: BestStreaks = {};
   for (const difficulty of DIFFICULTIES) {
     const score = (value as Record<string, unknown>)[difficulty];
     if (typeof score === "number" && Number.isFinite(score)) scores[difficulty] = score;
