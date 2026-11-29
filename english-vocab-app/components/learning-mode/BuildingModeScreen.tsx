@@ -1,6 +1,6 @@
 import {useMemo, useState} from "react";
 import {StyleSheet, TouchableOpacity, View} from "react-native";
-import * as Haptics from "expo-haptics";
+import {haptics} from "@/utils/haptics";
 import {SingleTask} from "@/learning/engine";
 import {WordType} from "@/context/GlobalLearningContext";
 import {useLearningModeContext} from "@/context/LearningModeContext";
@@ -55,7 +55,7 @@ export default function BuildingModeScreen({task, word}: Props) {
 
   function place(tile: Tile) {
     if (answered || placed.includes(tile.index)) return;
-    void Haptics.selectionAsync();
+    haptics.selection();
     const next = [...placed, tile.index];
     setPlaced(next);
     if (next.length === letterCount) send(next);

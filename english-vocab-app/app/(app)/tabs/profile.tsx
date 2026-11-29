@@ -6,32 +6,58 @@ import { useUserDataStore } from "@/hooks/store/userDataStore";
 import { useThemeColors } from "@/hooks/theme/useThemeColor";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import FontAwesome from "@expo/vector-icons/FontAwesome";
-import { usePreferences } from "@/context/PreferencesContext";
-import { DAILY_GOAL_PREFERENCE_KEY, DAILY_GOALS, DailyGoal, toDailyGoal } from "@/constants/dailyGoal";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { useRouter } from "expo-router";
+
+function StatTile({ icon, color, value, label }: {
+  icon: keyof typeof Ionicons.glyphMap
+  color: string
+  value: number | string
+  label: string
+}) {
+  const colors = useThemeColors();
+  return (
+    <View style={[styles.statTile, { backgroundColor: colors.background_blue_2 }]}>
+      <Ionicons name={icon} size={22} color={color}/>
+      <ThemedText type="subtitle">{value}</ThemedText>
+      <ThemedText type="small" colorKey="text_secondary">{label}</ThemedText>
+    </View>
+  );
+}
 
 export default function ProfileScreen() {
-  const { user, signOut } = useAuth();
-  const { expData } = useUserDataStore();
+  const { user } = useAuth();
+  const { expData, streak, learningStats, learningProgress, speedModeProgress } = useUserDataStore();
   const colors = useThemeColors();
-  const { getPreference, setPreference } = usePreferences();
-  // Read on every render: preferences load asynchronously.
-  const dailyGoal = toDailyGoal(getPreference(DAILY_GOAL_PREFERENCE_KEY));
+  const router = useRouter();
 
   const progressPercent = expData.requiredExp > 0
     ? Math.min(100, Math.max(0, (expData.currentExp / expData.requiredExp) * 100))
     : 0;
+  const speedAccuracy = speedModeProgress.allAnswers > 0
+    ? `${Math.round(speedModeProgress.correctAnswers / speedModeProgress.allAnswers * 100)}%`
+    : "–";
 
   return (
     <AppContainer>
-      <ThemedText type={"title"}>
-        Your Profile
-      </ThemedText>
-      <ThemedText type={"default"} colorKey={"text_secondary"}>
-        Manage your account and preferences.
-      </ThemedText>
+      <View style={styles.titleRow}>
+        <View style={{ flex: 1 }}>
+          <ThemedText type={"title"}>
+            Your Profile
+          </ThemedText>
+          <ThemedText type={"default"} colorKey={"text_secondary"}>
+            Your progress at a glance.
+          </ThemedText>
+        </View>
+        <TouchableOpacity activeOpacity={0.6} onPress={() => router.push("/(app)/settings")}
+                          accessibilityLabel="Settings"
+                          style={[styles.settingsButton, { backgroundColor: colors.background_blue_2 }]}>
+          <Ionicons name="settings-outline" size={24} color={colors.text_primary}/>
+        </TouchableOpacity>
+      </View>
       <View style={[styles.container, { marginTop: 20 }]}>
         <SectionBox style={styles.profileBox}>
-                    <FontAwesome name="user" size={40} color={"white"} accessibilityLabel="User profile picture" />
+          <FontAwesome name="user" size={40} color={"white"} accessibilityLabel="User profile picture"/>
           <View style={styles.rightBox}>
             <View style={styles.usernameRow}>
               <ThemedText type={"subtitle"}>
@@ -55,44 +81,35 @@ export default function ProfileScreen() {
           </View>
         </SectionBox>
 
-        <View style={styles.goalBox}>
-          <ThemedText type={"small"} colorKey={"text_secondary"} style={{ marginLeft: 5 }}>
-            Daily goal (words per day)
-          </ThemedText>
-          <View style={styles.goalSelector}>
-            {DAILY_GOALS.map((option: DailyGoal) => {
-              const selected = option === dailyGoal;
-              return (
-                <TouchableOpacity key={option} activeOpacity={0.8}
-                                  onPress={() => setPreference(DAILY_GOAL_PREFERENCE_KEY, option)}
-                                  style={[styles.goalButton, { backgroundColor: selected ? colors.accent_blue : colors.background_blue_2 }]}>
-                  <ThemedText type={"subtitle"} colorKey={selected ? "background_blue_1" : "text_primary"}>
-                    {option}
-                  </ThemedText>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+        <View style={styles.stats}>
+          <StatTile icon="flame" color="#FF9408" value={streak} label="day streak"/>
+          <StatTile icon="calendar-outline" color={colors.accent_blue} value={learningStats.learnedThisMonth} label="this month"/>
         </View>
-
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={signOut}
-          style={[styles.logoutButton, { backgroundColor: colors.accent_blue }]}
-        >
-          <ThemedText style={styles.logoutText} colorKey={"background_blue_2"}>
-            Log out
-          </ThemedText>
-        </TouchableOpacity>
+        <View style={styles.stats}>
+          <StatTile icon="trophy-outline" color="#F2C94C" value={learningProgress.mastered} label="mastered"/>
+          <StatTile icon="timer-outline" color={colors.green} value={speedAccuracy} label="speed accuracy"/>
+        </View>
       </View>
     </AppContainer>
   );
 }
 
 const styles = StyleSheet.create({
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  settingsButton: {
+    width: 52,
+    height: 52,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   container: {
     flex: 1,
-    gap: 20,
+    gap: 10,
   },
   profileBox: {
     gap: 20,
@@ -136,28 +153,15 @@ const styles = StyleSheet.create({
   progressLabel: {
     fontSize: 11,
   },
-  goalBox: {
-    gap: 8,
-  },
-  goalSelector: {
+  stats: {
     flexDirection: "row",
     gap: 10,
   },
-  goalButton: {
+  statTile: {
     flex: 1,
-    paddingVertical: 10,
+    alignItems: "center",
+    paddingVertical: 16,
     borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  logoutButton: {
-    paddingVertical: 14,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  logoutText: {
-    fontSize: 16,
-    fontWeight: "600",
+    gap: 2,
   },
 });

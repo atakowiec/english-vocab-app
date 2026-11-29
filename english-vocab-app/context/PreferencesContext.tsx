@@ -1,5 +1,6 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { HAPTICS_PREFERENCE_KEY, setHapticsEnabled } from "@/utils/haptics";
 
 type Preferences = { [key: string]: unknown };
 
@@ -51,6 +52,11 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       return rest;
     });
   }, []);
+
+  // Haptics are triggered outside React (in callbacks), so the switch is mirrored into the helper.
+  useEffect(() => {
+    setHapticsEnabled(preferences[HAPTICS_PREFERENCE_KEY] !== false);
+  }, [preferences]);
 
   function getPreference<T>(key: string, defaultValue?: T): T {
     // `in` instead of `||`, so stored false, 0 or "" are returned as they are.

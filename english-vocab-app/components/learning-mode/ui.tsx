@@ -1,7 +1,7 @@
 import {ReactNode, useEffect, useState} from "react";
 import {Animated, StyleProp, StyleSheet, TouchableOpacity, View, ViewStyle} from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import * as Haptics from "expo-haptics";
+import {haptics} from "@/utils/haptics";
 import {ThemedText} from "@/components/theme/ThemedText";
 import ThemedButton from "@/components/theme/ThemedButton";
 import {useThemeColors} from "@/hooks/theme/useThemeColor";
@@ -115,7 +115,7 @@ export function Lifebuoys({items, onReveal, disabled}: { items: Lifebuoy[]; onRe
       {items.map(item => (
         <TouchableOpacity key={item.key} activeOpacity={0.7} disabled={disabled || item.used}
                           onPress={() => {
-                            void Haptics.selectionAsync();
+                            haptics.selection();
                             item.onPress();
                           }}
                           style={[styles.lifebuoy, {backgroundColor: colors.background_blue_2, opacity: item.used || disabled ? 0.45 : 1}]}>
@@ -145,7 +145,7 @@ export function FeedbackBar({correct, title, detail, onContinue}: {
   const [value] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
-    void Haptics.notificationAsync(correct ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error);
+    haptics.result(correct);
     Animated.spring(value, {toValue: 1, useNativeDriver: true, speed: 14, bounciness: 6}).start();
   }, [value, correct]);
 

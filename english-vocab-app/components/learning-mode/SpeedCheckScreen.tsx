@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 import {Animated, Easing, StyleSheet, View} from "react-native";
-import * as Haptics from "expo-haptics";
+import {haptics} from "@/utils/haptics";
 import {SingleTask} from "@/learning/engine";
 import {WordType} from "@/context/GlobalLearningContext";
 import {useLearningModeContext} from "@/context/LearningModeContext";
@@ -44,7 +44,7 @@ export default function SpeedCheckScreen({task, word}: Props) {
   }
 
   useEffect(() => {
-    const warning = setTimeout(() => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light), Math.max(0, seconds - 1) * 1000);
+    const warning = setTimeout(() => haptics.light(), Math.max(0, seconds - 1) * 1000);
     Animated.timing(time, {toValue: 0, duration: seconds * 1000, easing: Easing.linear, useNativeDriver: false}).start(({finished}) => {
       if (finished && !answeredRef.current) {
         setTimedOut(true);
