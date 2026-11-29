@@ -9,6 +9,7 @@ import { useAuth } from "@/context/AuthContext";
 import { DAILY_GOAL_PREFERENCE_KEY, DAILY_GOALS, toDailyGoal } from "@/constants/dailyGoal";
 import { SESSION_SIZE_PREFERENCE_KEY, SESSION_SIZES, toSessionSize } from "@/context/LearningModeContext";
 import { HAPTICS_PREFERENCE_KEY } from "@/utils/haptics";
+import RemindersSection from "@/components/settings/RemindersSection";
 import {
   getEnglishVoices,
   speak,
@@ -54,6 +55,8 @@ export default function SettingsScreen() {
                           options={SESSION_SIZES} value={sessionSize}
                           onChange={value => setPreference(SESSION_SIZE_PREFERENCE_KEY, value)}/>
         </SettingsSection>
+
+        <RemindersSection/>
 
         <SettingsSection title="Pronunciation">
           <SettingsRow icon="mic-outline" label="Voice" value={voice ? voice.name : "Default"}

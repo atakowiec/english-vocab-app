@@ -1,6 +1,7 @@
 import {createContext, ReactNode, useContext, useState} from "react";
 import {useAuth} from "@/context/AuthContext";
 import LoadingModal from "@/components/LoadingModal";
+import {useReminders} from "@/hooks/useReminders";
 
 type AppContextType = {
   refreshUserData: () => Promise<void>,
@@ -12,6 +13,7 @@ const AppContext = createContext<null | AppContextType>(null);
 export default function AppContextProvider({children}: { children: ReactNode }) {
   const [loadingVisible, setLoadingVisible] = useState<boolean>(false)
   const {refreshUserData} = useAuth()
+  useReminders()
 
   return (
     <AppContext.Provider value={{
