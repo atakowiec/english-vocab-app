@@ -34,6 +34,9 @@ export function buildDataSourceOptions(env: DbEnv): DataSourceOptions {
     password: env.DB_PASSWORD,
     database: env.DB_DATABASE,
     charset: 'utf8mb4',
+    // Dates are written and read as UTC, whatever the time zone of the app or database server.
+    // "Today" for a user is computed in their own time zone (see utils/timezone.util.ts).
+    timezone: 'Z',
     entities: ENTITIES,
     migrations: [join(__dirname, '..', 'migrations', '*.js')],
     migrationsTableName: 'migrations',

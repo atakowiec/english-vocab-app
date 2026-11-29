@@ -42,6 +42,7 @@ describe('UserService', () => {
       sessions: [],
       learnEntries: [],
       exp: 0,
+      timezone: 'Europe/Warsaw',
       tokenVersion: 0,
       passwordResetHash: null,
       passwordResetExpiresAt: null,

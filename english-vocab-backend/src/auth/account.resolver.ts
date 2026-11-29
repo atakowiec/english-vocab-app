@@ -37,6 +37,14 @@ export class AccountResolver {
     return await this.accountService.changeUsername(user, input.name);
   }
 
+  /** The device's IANA time zone (e.g. "Europe/Warsaw"), sent by the app when it starts. */
+  @Mutation(() => Boolean)
+  @UseGuards(GqlAuthGuard)
+  @Throttle({ default: { limit: 20, ttl: ONE_HOUR } })
+  async updateTimezone(@CurrentUser() user: User, @Args('timezone') timezone: string): Promise<boolean> {
+    return await this.accountService.updateTimezone(user, timezone);
+  }
+
   @Mutation(() => Boolean)
   @UseGuards(GqlAuthGuard)
   @Throttle({ default: { limit: 5, ttl: ONE_MINUTE } })

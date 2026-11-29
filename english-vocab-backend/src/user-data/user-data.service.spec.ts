@@ -5,6 +5,7 @@ import { UserDataService } from './user-data.service';
 import { User } from '../user/user.entity';
 import LearnEntry from '../learn-status/entity/learn-entry.entity';
 import { LearningProgressService } from '../learn-status/learning-progress.service';
+import { addDays, localDay } from '../utils/timezone.util';
 
 // Helper to create a mock QueryBuilder with chainable methods
 function createMockQb<T extends object>() {
@@ -21,6 +22,8 @@ function createMockQb<T extends object>() {
     select: jest.fn().mockReturnThis(),
     addSelect: jest.fn().mockReturnThis(),
     addOrderBy: jest.fn().mockReturnThis(),
+    setParameter: jest.fn().mockReturnThis(),
+    setParameters: jest.fn().mockReturnThis(),
     getRawMany: jest.fn(),
     getRawOne: jest.fn(),
     getQuery: jest.fn().mockReturnValue('SELECT 0'),
@@ -153,7 +156,7 @@ describe('UserDataService', () => {
     expect(entryRepo.find).not.toHaveBeenCalled();
   });
 
-  it('getLearningStats counts distinct words per period in one query, ISO weeks', async () => {
+  it('getLearningStats counts distinct words per period in one query, in the user time zone', async () => {
     const qb = createMockQb<LearnEntry>();
     (entryRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
     qb.getRawOne.mockResolvedValue({
@@ -163,62 +166,45 @@ describe('UserDataService', () => {
       learnedThisYear: null,
     });
 
-    const res = await service.getLearningStats({ id: 9 } as any);
+    // Wednesday 1 Jul 2026, 00:30 in Warsaw: already "today" there, still 30 Jun in UTC.
+    const now = new Date('2026-06-30T22:30:00Z');
+    const res = await service.getLearningStats({ id: 9, timezone: 'Europe/Warsaw' } as any, now);
 
     expect(res).toEqual({ learnedToday: 1, learnedThisWeek: 7, learnedThisMonth: 20, learnedThisYear: 0 });
     expect(qb.where).toHaveBeenCalledWith('entry.userId = :userId', { userId: 9 });
     const selects = [...qb.select.mock.calls, ...qb.addSelect.mock.calls].map((call) => String(call[0]));
     expect(selects.every((sql) => sql.includes('COUNT(DISTINCT'))).toBe(true);
-    expect(selects.some((sql) => sql.includes('YEARWEEK(entry.date, 3)'))).toBe(true);
+    const params = qb.setParameters.mock.calls[0][0] as Record<string, Date>;
+    expect(params.today.toISOString()).toBe('2026-06-30T22:00:00.000Z');
+    expect(params.week.toISOString()).toBe('2026-06-28T22:00:00.000Z');
+    expect(params.month.toISOString()).toBe('2026-06-30T22:00:00.000Z');
+    expect(params.year.toISOString()).toBe('2025-12-31T23:00:00.000Z');
     expect(qb.getRawOne).toHaveBeenCalledTimes(1);
   });
 
-  it('getUserStreak computes consecutive days from distinct dates', async () => {
+  // Days as the user's time zone sees them (the default zone, Europe/Warsaw).
+  const now = new Date('2026-06-30T22:30:00Z'); // 1 Jul, 00:30 in Warsaw
+  const day = (offset: number) => addDays(localDay(now, 'Europe/Warsaw'), -offset);
+
+  it('getUserStreak computes consecutive days from distinct local days', async () => {
     const qb = createMockQb<LearnEntry>();
     (entryRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
-    const day = (offset: number) => {
-      const d = new Date();
-      d.setDate(d.getDate() - offset);
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    };
 
     // today, yesterday, then a gap
     qb.getRawMany.mockResolvedValueOnce([{ day: day(0) }, { day: day(1) }, { day: day(3) }]);
-    await expect(service.getUserStreak({ id: 11 } as any)).resolves.toBe(2);
-    expect(qb.select).toHaveBeenCalledWith('DISTINCT DATE(entry.date)', 'day');
+    await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({ streak: 2, playedToday: true });
+    expect(String(qb.select.mock.calls[0][0])).toContain('CONVERT_TZ(entry.date');
+    expect(qb.setParameter).toHaveBeenCalledWith('offset', '+02:00');
 
     // streak may end yesterday
     qb.getRawMany.mockResolvedValueOnce([{ day: day(1) }, { day: day(2) }, { day: day(3) }]);
-    await expect(service.getUserStreak({ id: 11 } as any)).resolves.toBe(3);
-
-    // Date objects (mysql2 default) work too
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    qb.getRawMany.mockResolvedValueOnce([{ day: d }]);
-    await expect(service.getUserStreak({ id: 11 } as any)).resolves.toBe(1);
+    await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({ streak: 3, playedToday: false });
 
     // last activity 2+ days ago -> 0
     qb.getRawMany.mockResolvedValueOnce([{ day: day(4) }]);
-    await expect(service.getUserStreak({ id: 11 } as any)).resolves.toBe(0);
-  });
-
-  it('getStreakInfo tells whether today already counts (streak at risk)', async () => {
-    const qb = createMockQb<LearnEntry>();
-    (entryRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
-    const day = (offset: number) => {
-      const d = new Date();
-      d.setDate(d.getDate() - offset);
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    };
-
-    qb.getRawMany.mockResolvedValueOnce([{ day: day(0) }, { day: day(1) }]);
-    await expect(service.getStreakInfo({ id: 11 } as any)).resolves.toEqual({ streak: 2, playedToday: true });
-
-    // played yesterday, not yet today: the streak is still alive but at risk
-    qb.getRawMany.mockResolvedValueOnce([{ day: day(1) }, { day: day(2) }]);
-    await expect(service.getStreakInfo({ id: 11 } as any)).resolves.toEqual({ streak: 2, playedToday: false });
+    await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({ streak: 0, playedToday: false });
 
     qb.getRawMany.mockResolvedValueOnce([]);
-    await expect(service.getStreakInfo({ id: 11 } as any)).resolves.toEqual({ streak: 0, playedToday: false });
+    await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({ streak: 0, playedToday: false });
   });
 });

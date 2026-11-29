@@ -37,3 +37,7 @@ mutation ResetPassword($email: String!, $code: String!, $newPassword: String!) {
         }
     }
 }
+
+mutation UpdateTimezone($timezone: String!) {
+    updateTimezone(timezone: $timezone)
+}

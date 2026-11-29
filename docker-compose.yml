@@ -9,7 +9,10 @@ services:
       MYSQL_USER: ${MYSQL_USER:-user}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env (see .env.example)}
       MYSQL_DATABASE: english_vocab_app
-      TZ: Europe/Warsaw
+    # The app stores UTC and computes each user's "today" in their own time zone; the database
+    # session must be UTC too (database defaults like CURRENT_TIMESTAMP use it). The app checks
+    # this at startup.
+    command: --default-time-zone=+00:00
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:

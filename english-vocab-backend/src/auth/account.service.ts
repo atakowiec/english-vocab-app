@@ -8,6 +8,7 @@ import LearnEntry from '../learn-status/entity/learn-entry.entity';
 import { MailService } from '../mail/mail.service';
 import { AuthService } from './auth.service';
 import { AuthPayload } from './dto/auth-payload.dto';
+import { isValidTimezone } from '../utils/timezone.util';
 
 export const RESET_CODE_TTL_MINUTES = 15;
 /** Wrong codes allowed per emailed code; after that a new one has to be requested. */
@@ -50,6 +51,13 @@ export class AccountService {
     await this.usersRepo.update({ id: user.id }, { name });
     this.logger.log(`Username changed: user id=${user.id}`);
     return { ...user, name };
+  }
+
+  /** Stores the time zone the app runs in; it decides what "today" is for streaks and goals. */
+  async updateTimezone(user: User, timezone: string): Promise<boolean> {
+    if (!isValidTimezone(timezone)) throw new BadRequestException({ timezone: 'Unknown time zone' });
+    if (timezone !== user.timezone) await this.usersRepo.update({ id: user.id }, { timezone });
+    return true;
   }
 
   /** Deletes the user and everything that belongs to them. */

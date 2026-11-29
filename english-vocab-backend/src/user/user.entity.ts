@@ -30,6 +30,10 @@ export class User {
   @Column({ default: 0 })
   exp: number;
 
+  /** IANA time zone the app reported (e.g. "Europe/Warsaw"); decides what "today" means for the user. */
+  @Column({ type: 'varchar', length: 64, default: 'Europe/Warsaw' })
+  timezone: string;
+
   /** Part of every token; bumped when the password changes, which signs out all other devices. */
   @Column({ default: 0 })
   tokenVersion: number;

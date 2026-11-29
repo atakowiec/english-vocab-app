@@ -28,6 +28,18 @@ docker compose up -d          # in the repo root
 npm run db:setup              # in english-vocab-backend/
 ```
 
+## Dates and time zones
+
+- Every datetime is stored in **UTC**: the driver runs with `timezone: 'Z'`, and the database
+  session must be UTC too (`--default-time-zone=+00:00`, see `docker-compose.yml`). The app checks
+  this at startup: it refuses to start in production otherwise, and warns in development.
+  Recreate the container after changing the compose file: `docker compose up -d --force-recreate mysql`.
+- "Today", "this week" and "due today" are computed in the **user's time zone** (`user.timezone`,
+  sent by the app) with `src/utils/timezone.util.ts`, never with `CURDATE()`/`NOW()` in SQL.
+- The `UtcTimes` migration converted older data, which was written in the app server's local time,
+  from `DB_LEGACY_TIMEZONE` (default `Europe/Warsaw`) to UTC. Set `DB_LEGACY_TIMEZONE=UTC` before
+  running it on a database whose app server already ran in UTC.
+
 ## Changing an entity
 
 1. Change the entity.

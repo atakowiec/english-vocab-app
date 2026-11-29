@@ -168,6 +168,7 @@ type Mutation {
   refreshToken(refreshToken: String!): AuthPayload!
   changePassword(input: ChangePasswordInput!): AuthPayload!
   changeUsername(input: ChangeUsernameInput!): User!
+  updateTimezone(timezone: String!): Boolean!
   deleteAccount(input: DeleteAccountInput!): Boolean!
   requestPasswordReset(input: RequestPasswordResetInput!): Boolean!
   resetPassword(input: ResetPasswordInput!): AuthPayload!

@@ -10,7 +10,7 @@ import LearnEntry from '../learn-status/entity/learn-entry.entity';
 import { LearningMode, LearningSubMode } from '../app.types';
 import { LearningProgressService } from '../learn-status/learning-progress.service';
 import UserDataDto from '../user/dto/user-data.dto';
-import { differenceInCalendarDays } from 'date-fns';
+import { localDay, periodStarts, safeTimezone, streakFromDays, utcOffsetString } from '../utils/timezone.util';
 import LearningStatsDto from '../user/dto/learning-stats.dto';
 
 @Injectable()
@@ -65,28 +65,24 @@ export class UserDataService {
 
   /**
    * Number of different words answered correctly today / this week (ISO week, Monday start) /
-   * this month / this year. Repeating the same word does not count twice. One query.
+   * this month / this year, in the user's time zone. Repeating the same word does not count
+   * twice. One query over an index range.
    */
-  async getLearningStats(user: User): Promise<LearningStatsDto> {
+  async getLearningStats(user: User, now: Date = new Date()): Promise<LearningStatsDto> {
+    const starts = periodStarts(now, safeTimezone(user.timezone));
+    // An ISO week can start in December of last year.
+    const from = starts.week < starts.year ? starts.week : starts.year;
+
     const raw = await this.learnEntryRepository
       .createQueryBuilder('entry')
-      .select('COUNT(DISTINCT CASE WHEN DATE(entry.date) = CURDATE() THEN entry.wordId END)', 'learnedToday')
-      .addSelect(
-        'COUNT(DISTINCT CASE WHEN YEARWEEK(entry.date, 3) = YEARWEEK(CURDATE(), 3) THEN entry.wordId END)',
-        'learnedThisWeek',
-      )
-      .addSelect(
-        'COUNT(DISTINCT CASE WHEN entry.date >= CURDATE() - INTERVAL (DAYOFMONTH(CURDATE()) - 1) DAY THEN entry.wordId END)',
-        'learnedThisMonth',
-      )
-      .addSelect(
-        'COUNT(DISTINCT CASE WHEN entry.date >= MAKEDATE(YEAR(CURDATE()), 1) THEN entry.wordId END)',
-        'learnedThisYear',
-      )
+      .select('COUNT(DISTINCT CASE WHEN entry.date >= :today THEN entry.wordId END)', 'learnedToday')
+      .addSelect('COUNT(DISTINCT CASE WHEN entry.date >= :week THEN entry.wordId END)', 'learnedThisWeek')
+      .addSelect('COUNT(DISTINCT CASE WHEN entry.date >= :month THEN entry.wordId END)', 'learnedThisMonth')
+      .addSelect('COUNT(DISTINCT CASE WHEN entry.date >= :year THEN entry.wordId END)', 'learnedThisYear')
       .where('entry.userId = :userId', { userId: user.id })
       .andWhere('entry.correct = 1')
-      // Only this year's rows are needed (minus a week: an ISO week can start in December).
-      .andWhere('entry.date >= MAKEDATE(YEAR(CURDATE()), 1) - INTERVAL 7 DAY')
+      .andWhere('entry.date >= :from')
+      .setParameters({ today: starts.today, week: starts.week, month: starts.month, year: starts.year, from })
       .getRawOne<Record<keyof LearningStatsDto, string | number | null>>();
 
     return {
@@ -117,30 +113,22 @@ export class UserDataService {
     return (await this.getStreakInfo(user)).streak;
   }
 
-  /** The streak, and whether today already counts toward it. */
-  async getStreakInfo(user: User): Promise<{ streak: number; playedToday: boolean }> {
-    const rawDates = await this.learnEntryRepository
+  /** The streak, and whether today already counts toward it, in the user's time zone. */
+  async getStreakInfo(user: User, now: Date = new Date()): Promise<{ streak: number; playedToday: boolean }> {
+    const timeZone = safeTimezone(user.timezone);
+    // Days are grouped with today's UTC offset (numeric, so no time zone tables are needed).
+    const rawDays = await this.learnEntryRepository
       .createQueryBuilder('entry')
-      .select('DISTINCT DATE(entry.date)', 'day')
+      .select("DISTINCT DATE_FORMAT(CONVERT_TZ(entry.date, '+00:00', :offset), '%Y-%m-%d')", 'day')
       .where('entry.userId = :userId', { userId: user.id })
+      .setParameter('offset', utcOffsetString(now, timeZone))
       .orderBy('day', 'DESC')
-      .getRawMany<{ day: string | Date }>();
+      .getRawMany<{ day: string }>();
 
-    const dates = rawDates.map((row) => toLocalDay(row.day));
-    if (dates.length === 0) return { streak: 0, playedToday: false };
-
-    const sinceLast = differenceInCalendarDays(new Date(), dates[0]);
-    const playedToday = sinceLast === 0;
-    // If there was no activity today or yesterday, there is no active streak.
-    if (sinceLast > 1) return { streak: 0, playedToday };
-
-    let streak = 1;
-    for (let i = 1; i < dates.length; i++) {
-      if (differenceInCalendarDays(dates[i - 1], dates[i]) !== 1) break;
-      streak++;
-    }
-
-    return { streak, playedToday };
+    return streakFromDays(
+      rawDays.map((row) => row.day),
+      localDay(now, timeZone),
+    );
   }
 
   getExpData(exp: number): ExpDataDto {
@@ -203,11 +191,4 @@ export class UserDataService {
 
     return Number(raw?.streak ?? 0);
   }
-}
-
-/** MySQL DATE values arrive as a Date (local midnight) or a "YYYY-MM-DD" string; both -> local midnight. */
-function toLocalDay(value: string | Date): Date {
-  if (value instanceof Date) return value;
-  const [year, month, day] = value.slice(0, 10).split('-').map(Number);
-  return new Date(year, month - 1, day);
 }

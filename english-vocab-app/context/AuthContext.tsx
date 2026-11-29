@@ -6,7 +6,8 @@ import {
   GetUserDataQuery,
   LoginDocument,
   LoginMutation,
-  RegisterDocument
+  RegisterDocument,
+  UpdateTimezoneDocument
 } from "@/graphql/gql-generated";
 import { useUserStore } from "@/hooks/store/userStore";
 import { useUserDataStore } from "@/hooks/store/userDataStore";
@@ -21,6 +22,7 @@ import {
 } from "@/utils/authSession";
 import { HOME_ROUTE, LOGIN_ROUTE } from "@/constants/routes";
 import { cancelReminders } from "@/utils/reminders";
+import { syncTimezone } from "@/utils/timezoneSync";
 
 type AuthPayload = LoginMutation["login"];
 type User = AuthPayload["user"];
@@ -46,6 +48,7 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
   const accessToken = useRef<string | null>(null)
   const [register] = useMutation(RegisterDocument)
   const [login] = useMutation(LoginDocument)
+  const [updateTimezone] = useMutation(UpdateTimezoneDocument)
   const userDataStore = useUserDataStore()
   const [fetchUserData] = useLazyQuery(GetUserDataDocument, {fetchPolicy: "network-only"})
 
@@ -64,6 +67,13 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
   }, [])
 
   async function refreshUserData() {
+    // "Today" on the server is the user's today: make sure it knows the device's time zone first.
+    const userId = useUserStore.getState().user?.id
+    if (userId !== undefined) {
+      await syncTimezone(userId, timezone => updateTimezone({ variables: { timezone } }))
+        .catch(error => console.warn("Could not send the time zone:", error))
+    }
+
     const data = await fetchUserData();
 
     if (data.error)

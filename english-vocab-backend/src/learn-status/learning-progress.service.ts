@@ -13,6 +13,7 @@ import SessionSummaryDto from './dto/session-summary.dto';
 import LearningProgressDto from './dto/learning-progress.dto';
 import { ModeStatDto } from './dto/word-progress.dto';
 import type { ModeStats, SessionSummary } from './learning-progress.types';
+import { periodStarts, safeTimezone } from '../utils/timezone.util';
 
 /** Session lengths the user can pick in the lobby. */
 export const SESSION_SIZES = [10, 15, 20] as const;
@@ -386,9 +387,11 @@ export class LearningProgressService {
         .select('COALESCE(SUM(CASE WHEN progress.stage BETWEEN 1 AND 3 THEN 1 ELSE 0 END), 0)', 'inReview')
         .addSelect('COALESCE(SUM(CASE WHEN progress.stage >= 4 THEN 1 ELSE 0 END), 0)', 'mastered')
         .addSelect(
-          'COALESCE(SUM(CASE WHEN progress.stage >= 1 AND progress.nextReviewAt < CURDATE() + INTERVAL 1 DAY THEN 1 ELSE 0 END), 0)',
+          'COALESCE(SUM(CASE WHEN progress.stage >= 1 AND progress.nextReviewAt < :tomorrow THEN 1 ELSE 0 END), 0)',
           'dueToday',
         )
+        // Due by the end of the user's today.
+        .setParameter('tomorrow', periodStarts(new Date(), safeTimezone(user.timezone)).tomorrow)
         .where('progress.userId = :userId', { userId: user.id })
         .getRawOne<{ inReview: string | number; mastered: string | number; dueToday: string | number }>(),
       this.wordsService.getWordPool(),

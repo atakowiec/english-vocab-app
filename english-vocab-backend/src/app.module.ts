@@ -14,6 +14,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { AppEnv, validateEnv } from './config/env.validation';
 import { buildDataSourceOptions } from './config/database';
+import { DatabaseTimezoneCheck } from './config/database-timezone.check';
 
 @Module({
   imports: [
@@ -56,6 +57,6 @@ import { buildDataSourceOptions } from './config/database';
     UserDataModule,
   ],
   controllers: [],
-  providers: [],
+  providers: [DatabaseTimezoneCheck],
 })
 export class AppModule {}
