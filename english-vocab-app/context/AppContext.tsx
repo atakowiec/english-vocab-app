@@ -2,6 +2,7 @@ import {createContext, ReactNode, useContext, useState} from "react";
 import {useAuth} from "@/context/AuthContext";
 import LoadingModal from "@/components/LoadingModal";
 import {useReminders} from "@/hooks/useReminders";
+import CelebrationOverlay from "@/components/celebration/CelebrationOverlay";
 
 type AppContextType = {
   refreshUserData: () => Promise<void>,
@@ -22,6 +23,7 @@ export default function AppContextProvider({children}: { children: ReactNode }) 
     }}>
       {children}
       {loadingVisible && <LoadingModal/>}
+      <CelebrationOverlay/>
     </AppContext.Provider>
   )
 }
