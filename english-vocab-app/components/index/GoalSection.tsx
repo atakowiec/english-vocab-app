@@ -6,12 +6,22 @@ import { useUserDataStore } from "@/hooks/store/userDataStore";
 import { useEffect, useState } from "react";
 import { useAnimatedReaction, useSharedValue, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { usePreferences } from "@/context/PreferencesContext";
+import { DAILY_GOAL_PREFERENCE_KEY, toDailyGoal } from "@/constants/dailyGoal";
+import { useThemeColors } from "@/hooks/theme/useThemeColor";
 
 type StatType = "learnedToday" | "learnedThisWeek" | "learnedThisMonth" | "learnedThisYear"
 const statTypes: StatType[] = ["learnedToday", "learnedThisWeek", "learnedThisMonth", "learnedThisYear"]
 
 export default function GoalSection() {
   const learningStats = useUserDataStore(store => store.learningStats)
+  const colors = useThemeColors()
+  const { getPreference } = usePreferences()
+  // Read on every render: preferences load asynchronously.
+  const dailyGoal = toDailyGoal(getPreference(DAILY_GOAL_PREFERENCE_KEY))
+  const learnedToday = learningStats?.learnedToday ?? 0
+  const goalReached = learnedToday >= dailyGoal
+  const goalProgress = Math.min(100, (learnedToday / dailyGoal) * 100)
   const [statType, setStatType] = useState<StatType>("learnedToday")
   const displayed = useSharedValue(0);
   const [animatedValue, setAnimatedValue] = useState(0)
@@ -37,7 +47,8 @@ export default function GoalSection() {
   return (
     <TouchableOpacity activeOpacity={0.6} onPress={onClick} style={{width:"45%"}}>
       <SectionBox>
-        <CircleProgress progress={40} size={34} strokeWidth={5}/>
+        <CircleProgress progress={goalProgress} size={34} strokeWidth={5}
+                        color={goalReached ? colors.green : undefined}/>
         <View>
           <ThemedText type={"default"}>
             {{
@@ -48,7 +59,7 @@ export default function GoalSection() {
             }[statType]}
           </ThemedText>
           <ThemedText type={"small"} colorKey={"text_secondary"}>
-            {animatedValue} learned
+            {statType === "learnedToday" ? `${animatedValue} / ${dailyGoal} learned` : `${animatedValue} learned`}
           </ThemedText>
         </View>
       </SectionBox>

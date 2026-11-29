@@ -7,6 +7,7 @@ import ProfileSection from "@/components/index/ProfileSection";
 import StreakSection from "@/components/index/StreakSection";
 import GoalSection from "@/components/index/GoalSection";
 import TodaysWordSection from "@/components/index/TodaysWordSection";
+import ReviewsDueSection from "@/components/index/ReviewsDueSection";
 import { useAppContext } from "@/context/AppContext";
 import { useCallback, useEffect, useState } from "react";
 import ThemedRefreshControl from "@/components/theme/ThemedRefreshControl";
@@ -70,6 +71,7 @@ export default function HomeScreen() {
           <StreakSection/>
           <GoalSection/>
         </View>
+        <ReviewsDueSection/>
         <TodaysWordSection/>
         <TouchableOpacity style={[styles.continueButton, { backgroundColor: colors.accent_blue }]} activeOpacity={0.8}
                           onPress={continueLearning}>

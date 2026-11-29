@@ -6,11 +6,16 @@ import { useUserDataStore } from "@/hooks/store/userDataStore";
 import { useThemeColors } from "@/hooks/theme/useThemeColor";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import FontAwesome from "@expo/vector-icons/FontAwesome";
+import { usePreferences } from "@/context/PreferencesContext";
+import { DAILY_GOAL_PREFERENCE_KEY, DAILY_GOALS, DailyGoal, toDailyGoal } from "@/constants/dailyGoal";
 
 export default function ProfileScreen() {
   const { user, signOut } = useAuth();
   const { expData } = useUserDataStore();
   const colors = useThemeColors();
+  const { getPreference, setPreference } = usePreferences();
+  // Read on every render: preferences load asynchronously.
+  const dailyGoal = toDailyGoal(getPreference(DAILY_GOAL_PREFERENCE_KEY));
 
   const progressPercent = expData.requiredExp > 0
     ? Math.min(100, Math.max(0, (expData.currentExp / expData.requiredExp) * 100))
@@ -49,6 +54,26 @@ export default function ProfileScreen() {
             </View>
           </View>
         </SectionBox>
+
+        <View style={styles.goalBox}>
+          <ThemedText type={"small"} colorKey={"text_secondary"} style={{ marginLeft: 5 }}>
+            Daily goal (words per day)
+          </ThemedText>
+          <View style={styles.goalSelector}>
+            {DAILY_GOALS.map((option: DailyGoal) => {
+              const selected = option === dailyGoal;
+              return (
+                <TouchableOpacity key={option} activeOpacity={0.8}
+                                  onPress={() => setPreference(DAILY_GOAL_PREFERENCE_KEY, option)}
+                                  style={[styles.goalButton, { backgroundColor: selected ? colors.accent_blue : colors.background_blue_2 }]}>
+                  <ThemedText type={"subtitle"} colorKey={selected ? "background_blue_1" : "text_primary"}>
+                    {option}
+                  </ThemedText>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
 
         <TouchableOpacity
           activeOpacity={0.8}
@@ -110,6 +135,20 @@ const styles = StyleSheet.create({
   },
   progressLabel: {
     fontSize: 11,
+  },
+  goalBox: {
+    gap: 8,
+  },
+  goalSelector: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  goalButton: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
   },
   logoutButton: {
     paddingVertical: 14,
