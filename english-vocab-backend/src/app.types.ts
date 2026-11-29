@@ -19,7 +19,7 @@ export enum LearningSubMode {
 export enum LearningPhase {
   /** First look at new words (Pair, Test or Definition). */
   INTRO = 'INTRO',
-  /** Every mode, until each word reaches its target. */
+  /** Two tasks per word (Test/Definition, then Definition/Input/Building); a failed one repeats. */
   PRACTICE = 'PRACTICE',
   /** Final Speed Test round; a word repeats until it is answered correctly. */
   SPEED_CHECK = 'SPEED_CHECK',

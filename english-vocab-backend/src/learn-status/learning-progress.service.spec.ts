@@ -6,8 +6,7 @@ import {
   isStrong,
   LearningProgressService,
   nextReviewDate,
-  REQUIRED_IN_A_ROW_REVIEW,
-  REQUIRED_STRONG_NEW,
+  passedPracticeSlots,
 } from './learning-progress.service';
 import WordProgress from './entity/word-progress.entity';
 import LearningSession from './entity/learning-session.entity';
@@ -36,47 +35,54 @@ describe('evaluateWord', () => {
     completed: true,
     ...extra,
   });
+  const p = (correct: boolean, mode: LearningSubMode, extra: Partial<Entry> = {}) =>
+    e(correct, LearningPhase.PRACTICE, { mode, ...extra });
+  const slots = () => [p(true, LearningSubMode.TEST), p(true, LearningSubMode.INPUT)];
 
-  it(`learns a new word after ${REQUIRED_STRONG_NEW} strong answers and the speed check`, () => {
-    const entries = [e(true, LearningPhase.INTRO), e(false), e(true), e(true), speed(true)];
+  it('learns a new word after both practice slots and the speed check', () => {
+    const entries = [e(true, LearningPhase.INTRO, { mode: LearningSubMode.PAIR }), ...slots(), speed(true)];
     expect(evaluateWord(entries, opts(0))).toEqual({ outcome: 'learned', stage: 1, lapse: false });
   });
 
-  it('does not count hinted or revealed answers towards the target', () => {
+  it('accepts a failed slot that was repeated and then passed', () => {
     const entries = [
-      e(true),
-      e(true, LearningPhase.PRACTICE, { hintsUsed: 1 }),
-      e(true, LearningPhase.PRACTICE, { revealed: true }),
+      p(false, LearningSubMode.TEST),
+      p(true, LearningSubMode.DEFINITION),
+      p(false, LearningSubMode.BUILDING),
+      p(true, LearningSubMode.INPUT),
+      speed(true),
+    ];
+    expect(evaluateWord(entries, opts(0)).outcome).toBe('learned');
+  });
+
+  it('does not count hinted or revealed answers towards a slot', () => {
+    const entries = [
+      p(true, LearningSubMode.TEST),
+      p(true, LearningSubMode.INPUT, { hintsUsed: 1 }),
+      p(true, LearningSubMode.BUILDING, { revealed: true }),
       speed(true),
     ];
     expect(evaluateWord(entries, opts(0)).outcome).toBe('struggled');
   });
 
-  it('needs the speed check even when the target is met', () => {
-    const entries = [e(true), e(true), e(true), speed(false)];
-    expect(evaluateWord(entries, opts(0))).toEqual({ outcome: 'struggled', stage: 0, lapse: false });
+  it('needs the speed check even when both slots are passed', () => {
+    expect(evaluateWord([...slots(), speed(false)], opts(0))).toEqual({ outcome: 'struggled', stage: 0, lapse: false });
   });
 
-  it(`moves a review up after ${REQUIRED_IN_A_ROW_REVIEW} strong answers in a row`, () => {
-    expect(evaluateWord([e(true), e(true), speed(true)], opts(2))).toEqual({
-      outcome: 'learned',
-      stage: 3,
-      lapse: false,
-    });
-    expect(evaluateWord([e(true), e(false), e(true), speed(true)], opts(2)).outcome).toBe('struggled');
-  });
-
-  it('keeps mastered words at stage 4', () => {
-    expect(evaluateWord([e(true), e(true), speed(true)], opts(4)).stage).toBe(4);
+  it('moves a review up a stage and masters it after the third review', () => {
+    expect(evaluateWord([...slots(), speed(true)], opts(1))).toEqual({ outcome: 'learned', stage: 2, lapse: false });
+    expect(evaluateWord([...slots(), speed(true)], opts(3))).toEqual({ outcome: 'learned', stage: 4, lapse: false });
+    expect(evaluateWord([...slots(), speed(true)], opts(4)).stage).toBe(4);
   });
 
   it('drops a failed review one stage (minimum 1) and counts a lapse', () => {
-    expect(evaluateWord([e(false), speed(true)], opts(3))).toEqual({ outcome: 'struggled', stage: 2, lapse: true });
-    expect(evaluateWord([e(false), speed(true)], opts(1))).toEqual({ outcome: 'struggled', stage: 1, lapse: true });
+    const failed = [p(false, LearningSubMode.TEST), speed(true)];
+    expect(evaluateWord(failed, opts(3))).toEqual({ outcome: 'struggled', stage: 2, lapse: true });
+    expect(evaluateWord(failed, opts(1))).toEqual({ outcome: 'struggled', stage: 1, lapse: true });
   });
 
-  it('treats "already known" words like reviews and skips stage 1', () => {
-    expect(evaluateWord([e(true), e(true), speed(true)], opts(0, { known: true }))).toEqual({
+  it('skips stage 1 for "already known" words', () => {
+    expect(evaluateWord([...slots(), speed(true)], opts(0, { known: true }))).toEqual({
       outcome: 'learned',
       stage: 2,
       lapse: false,
@@ -89,14 +95,34 @@ describe('evaluateWord', () => {
   });
 });
 
+describe('passedPracticeSlots', () => {
+  const p = (mode: LearningSubMode, phase = LearningPhase.PRACTICE) => e(true, phase, { mode });
+
+  it.each([
+    [[LearningSubMode.TEST, LearningSubMode.INPUT], true],
+    [[LearningSubMode.TEST, LearningSubMode.DEFINITION], true],
+    [[LearningSubMode.DEFINITION, LearningSubMode.DEFINITION], true],
+    [[LearningSubMode.DEFINITION, LearningSubMode.BUILDING], true],
+    [[LearningSubMode.DEFINITION], false],
+    [[LearningSubMode.TEST, LearningSubMode.TEST], false],
+    [[LearningSubMode.INPUT, LearningSubMode.BUILDING], false],
+    [[LearningSubMode.PAIR, LearningSubMode.INPUT], false],
+  ])('%j → %s', (modes, expected) => {
+    expect(passedPracticeSlots(modes.map((mode) => p(mode)))).toBe(expected);
+  });
+
+  it('ignores INTRO and speed check answers', () => {
+    expect(passedPracticeSlots([p(LearningSubMode.TEST, LearningPhase.INTRO), p(LearningSubMode.INPUT)])).toBe(false);
+  });
+});
+
 describe('nextReviewDate', () => {
   const now = new Date('2026-01-01T12:00:00Z');
 
   it.each([
-    [1, 1, 2],
-    [2, 4, 7],
-    [3, 14, 14],
-    [4, 60, 60],
+    [1, 3, 7],
+    [2, 14, 21],
+    [3, 60, 60],
   ])('stage %i is due in %i-%i days', (stage, min, max) => {
     const low = nextReviewDate(stage, now, () => 0)!;
     const high = nextReviewDate(stage, now, () => 0.9999)!;
@@ -104,8 +130,9 @@ describe('nextReviewDate', () => {
     expect((high.getTime() - now.getTime()) / DAY).toBe(max);
   });
 
-  it('has no review date for stage 0', () => {
+  it('has no review date for new or mastered words', () => {
     expect(nextReviewDate(0, now)).toBeNull();
+    expect(nextReviewDate(4, now)).toBeNull();
   });
 });
 
@@ -235,14 +262,19 @@ describe('LearningProgressService', () => {
 
   describe('evaluateSession', () => {
     const session = { id: 7, mode: LearningMode.LEARNING, user, evaluated: false, knownWordIds: [2], summary: null };
-    const entry = (wordId: number, correct: boolean, phase: LearningPhase) => ({
+    const entry = (
+      wordId: number,
+      correct: boolean,
+      phase: LearningPhase,
+      mode = phase === LearningPhase.SPEED_CHECK ? LearningSubMode.SPEED_TEST : LearningSubMode.TEST,
+    ) => ({
       id: Math.random(),
       word: { id: wordId },
       correct,
       hintsUsed: 0,
       revealed: false,
       phase,
-      mode: phase === LearningPhase.SPEED_CHECK ? LearningSubMode.SPEED_TEST : LearningSubMode.TEST,
+      mode,
       date: new Date(),
     });
 
@@ -254,11 +286,11 @@ describe('LearningProgressService', () => {
           // word 1: new, learned
           entry(1, true, LearningPhase.INTRO),
           entry(1, true, LearningPhase.PRACTICE),
-          entry(1, true, LearningPhase.PRACTICE),
+          entry(1, true, LearningPhase.PRACTICE, LearningSubMode.INPUT),
           entry(1, true, LearningPhase.SPEED_CHECK),
           // word 2: marked known, learned → stage 2
           entry(2, true, LearningPhase.PRACTICE),
-          entry(2, true, LearningPhase.PRACTICE),
+          entry(2, true, LearningPhase.PRACTICE, LearningSubMode.INPUT),
           entry(2, true, LearningPhase.SPEED_CHECK),
           // word 3: review at stage 2, failed
           entry(3, false, LearningPhase.PRACTICE),
@@ -279,7 +311,11 @@ describe('LearningProgressService', () => {
       expect(byWord[1]).toMatchObject({ stage: 1 });
       expect(byWord[2]).toMatchObject({ stage: 2 });
       expect(byWord[3]).toMatchObject({ id: 30, stage: 1, lapses: 1 });
-      expect(byWord[1].modeStats).toEqual({ TEST: { correct: 3, wrong: 0 }, SPEED_TEST: { correct: 1, wrong: 0 } });
+      expect(byWord[1].modeStats).toEqual({
+        TEST: { correct: 2, wrong: 0 },
+        INPUT: { correct: 1, wrong: 0 },
+        SPEED_TEST: { correct: 1, wrong: 0 },
+      });
 
       expect(summary.learnedWordIds).toEqual([1, 2]);
       expect(summary.struggledWordIds).toEqual([3]);

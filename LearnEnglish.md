@@ -30,22 +30,29 @@ Every moda has a "show answer" option.
 
 ### Learning flow
 
-- A list of 20 random words to learn. (some of them might be learned and need a quick review)
-- All not learned words go first with on of the following mode: `[4] Pair mode`, `[3] Test mode`, `[1] Definition mode`
-- Then every word will appear with all modes except `[5] Speed test mode`, words that were not learned in the first step
-  will more likely appear with modes: `[4]`, `[3]` and `[1]` (same as above)
-- Each word appears again and again unless the user marks as learned enough times (probably three times for not learned
-  and fewer times for learned)
+- A list of 10, 15 or 20 words to learn (some of them might be learned and need a quick review)
+- Intro: every not learned word appears only once, with one of the following modes: `[4] Pair mode`, `[3] Test mode`,
+  `[1] Definition mode`
+- Practice: every word appears two times:
+    - once with one of: `[3] Test mode`, `[1] Definition mode`
+    - once with one of: `[1] Definition mode`, `[2] Input mode`, `[6] Word building mode` (a different mode than the
+      first time)
+- If the answer is wrong (or a lifebuoy / "show answer" was used), that appearance comes back later, in another mode
+  from the same group if possible. After 12 tries the word is given up on for this session.
 - At the end every word goes through the `[5] Speed test mode` unless the user gives correct answer.
 
 ### Review flow
 
-- every word appears four times, the second time is after 1 to 2 days, the third time is after another 4 to 7 days, and
-  the last time it appears after 14 days
-- previously learned words are skipped in the first phase (with modes `[4]`, `[3]`, `[1]`)
-- previously learned words appear unless the correct answer is given at least two times in a row in this session
-- every word has to appear in every learning mode, modes are picked based on the number of previous appearances with
-  this word (there is a field in the database for each learning mode with a number of correct answers)
+- every learned word is reviewed three times, each time counted from the previous one:
+    - first review after 3 to 7 days
+    - second review after 14 to 21 days
+    - third, final review after 60 days; after it the word is mastered and never shown again
+- a word marked "I already know this" skips the first review (next one after 14 to 21 days)
+- a failed review moves the word one review back (never before the first review) and it comes back the next day
+- previously learned words are skipped in the intro phase (with modes `[4]`, `[3]`, `[1]`)
+- in practice, review words get the same two appearances as new words
+- modes inside each group are picked based on the number of previous appearances with this word (there is a field in
+  the database for each learning mode with a number of correct answers)
 
 ### Other features
 

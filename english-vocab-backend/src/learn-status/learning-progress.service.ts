@@ -22,17 +22,21 @@ export const MAX_REVIEW_SHARE = 0.6;
 /** At most this share of a session is new words that were struggled with before. */
 export const MAX_RETRY_SHARE = 0.25;
 
-/** Strong correct answers a new word needs in one session (INTRO + PRACTICE). */
-export const REQUIRED_STRONG_NEW = 3;
-/** Strong correct answers in a row a review (or "already known") word needs. */
-export const REQUIRED_IN_A_ROW_REVIEW = 2;
+/**
+ * Practice slots every word has to pass with a strong answer in one session (mirrors the app's
+ * engine): slot A in one of the first modes, slot B in one of the second, as two separate answers.
+ */
+export const PRACTICE_SLOT_MODES: [LearningSubMode[], LearningSubMode[]] = [
+  [LearningSubMode.TEST, LearningSubMode.DEFINITION],
+  [LearningSubMode.DEFINITION, LearningSubMode.INPUT, LearningSubMode.BUILDING],
+];
+/** Stage 1–3: waiting for review 1–3. Stage 4: mastered, never reviewed again. */
 export const MAX_STAGE = 4;
-/** Days until the next review after reaching a stage: [min, max]. Stage 4 is the maintenance interval. */
+/** Days from the session that reached a stage until that stage's review: [min, max]. */
 export const REVIEW_INTERVAL_DAYS: Record<number, [number, number]> = {
-  1: [1, 2],
-  2: [4, 7],
-  3: [14, 14],
-  4: [60, 60],
+  1: [3, 7],
+  2: [14, 21],
+  3: [60, 60],
 };
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -52,7 +56,7 @@ export function isStrong(entry: Pick<EntryLike, 'correct' | 'hintsUsed' | 'revea
   return entry.correct && !entry.hintsUsed && !entry.revealed;
 }
 
-/** When a word at `stage` is due again; null for a word that isn't learned. */
+/** When a word at `stage` is due again; null for a new (stage 0) or mastered (stage 4) word. */
 export function nextReviewDate(stage: number, now: Date, rng: () => number = Math.random): Date | null {
   const interval = REVIEW_INTERVAL_DAYS[stage];
   if (!interval) return null;
@@ -61,36 +65,30 @@ export function nextReviewDate(stage: number, now: Date, rng: () => number = Mat
   return new Date(now.getTime() + days * DAY_MS);
 }
 
+/** Did these answers pass both practice slots (one strong answer for each, two different answers)? */
+export function passedPracticeSlots(entries: EntryLike[]): boolean {
+  const strong = entries.filter((entry) => entry.phase === LearningPhase.PRACTICE && isStrong(entry));
+  const [slotA, slotB] = PRACTICE_SLOT_MODES;
+  const forA = strong.filter((entry) => slotA.includes(entry.mode)).length;
+  const forB = strong.filter((entry) => slotB.includes(entry.mode)).length;
+  const forEither = strong.filter((entry) => slotA.includes(entry.mode) || slotB.includes(entry.mode)).length;
+  return forA >= 1 && forB >= 1 && forEither >= 2;
+}
+
 /**
  * Decides what one session did to a word, from that word's answers in the session (in order).
  *
- * - New word: needs REQUIRED_STRONG_NEW strong answers in INTRO / PRACTICE and a strong answer in
- *   the speed check. Passed → stage 1 (or 2 if the user marked it "already known").
- * - Review / known word: needs REQUIRED_IN_A_ROW_REVIEW strong answers in a row and the speed check.
- *   Passed → next stage (mastered words stay at 4). Failed → one stage back (min. 1).
+ * Learned = both practice slots passed (see PRACTICE_SLOT_MODES) and a strong answer in the speed check.
+ * - New word: learned → stage 1 (or 2 if the user marked it "already known"); otherwise stays new.
+ * - Review: learned → next stage (stage 4 = mastered); failed → one stage back (min. 1).
  * - An abandoned session only counts a failure if the word was actually answered wrong.
  */
 export function evaluateWord(
   entries: EntryLike[],
   { stage, known, completed }: { stage: number; known: boolean; completed: boolean },
 ): WordEvaluation {
-  const practice = entries.filter((entry) => entry.phase !== LearningPhase.SPEED_CHECK);
   const isNew = stage === 0;
-  const needsRow = !isNew || known;
-
-  let targetMet: boolean;
-  if (needsRow) {
-    let run = 0;
-    let best = 0;
-    for (const entry of practice) {
-      run = isStrong(entry) ? run + 1 : 0;
-      best = Math.max(best, run);
-    }
-    targetMet = best >= REQUIRED_IN_A_ROW_REVIEW;
-  } else {
-    targetMet = practice.filter(isStrong).length >= REQUIRED_STRONG_NEW;
-  }
-
+  const targetMet = passedPracticeSlots(entries);
   const speedPassed = entries.some((entry) => entry.phase === LearningPhase.SPEED_CHECK && isStrong(entry));
   if (targetMet && speedPassed) {
     const next = isNew ? (known ? 2 : 1) : Math.min(stage + 1, MAX_STAGE);

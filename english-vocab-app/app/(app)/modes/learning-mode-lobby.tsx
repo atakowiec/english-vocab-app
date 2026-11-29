@@ -89,8 +89,9 @@ export default function LearningModeLobby() {
           </View>
           <ThemedText style={{fontSize: 15}} colorKey={"text_secondary"}>
             Words due for review come first, then new ones. New words start with a quick introduction, then every word
-            goes through pairs, tests, definitions, typing and word building until you know it, and a final speed check
-            closes the session. Learned words come back after 1–2 days, then a week, then two weeks.
+            gets a test or definition question and a definition, typing or word building task (a mistake brings it back),
+            and a final speed check closes the session. Learned words come back after 3–7 days, then 14–21 days, then
+            a final review after 60 days.
           </ThemedText>
         </ThemedView>
         <View style={styles.bottomButtons}>

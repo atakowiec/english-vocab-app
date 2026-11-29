@@ -6,23 +6,25 @@
  * the engine only decides what to show.
  *
  * A session has three phases:
- *  1. INTRO – each new word appears once in Pair, Test or Definition mode (reviews skip this).
- *  2. PRACTICE – words rotate through every practice mode until each reaches its target:
- *     new words need REQUIRED_STRONG_NEW correct answers, reviews (and words marked
- *     "I already know this") need REQUIRED_IN_A_ROW_REVIEW correct answers in a row.
+ *  1. INTRO – each new word appears once in Pair, Test or Definition mode (reviews and words
+ *     marked "I already know this" skip this).
+ *  2. PRACTICE – every word gets two tasks: slot A in Test or Definition mode, then slot B in
+ *     Definition, Input or Building mode (a different mode than slot A when possible). A slot that
+ *     isn't answered strongly comes back later, in another mode of the same slot when possible.
  *  3. SPEED_CHECK – every word gets one timed question and comes back until it is answered.
  */
 
 export type SubMode = "PAIR" | "TEST" | "DEFINITION" | "INPUT" | "BUILDING" | "SPEED_TEST";
 export type Phase = "INTRO" | "PRACTICE" | "SPEED_CHECK" | "DONE";
 export type Language = "en" | "pl";
+export type PracticeSlot = "A" | "B";
 
 export type EngineWord = {
   id: number;
   word_en: string;
   word_pl: string;
   definition_en?: string | null;
-  /** Learned before; skips INTRO and needs answers in a row. */
+  /** Learned before; skips INTRO. */
   isReview: boolean;
   /** Correct answers per mode from earlier sessions (server), used to pick the least practised mode. */
   modeStats?: Partial<Record<SubMode, number>>;
@@ -33,15 +35,17 @@ export type PairTask = TaskBase & { kind: "PAIR"; wordIds: number[]; promptLangu
 export type SingleTask = TaskBase & {
   kind: Exclude<SubMode, "PAIR">;
   wordId: number;
-  /** Language of the word shown (DEFINITION always shows the English definition and expects Polish). */
+  /** Language of the word shown (DEFINITION always shows the English definition and expects the English word). */
   promptLanguage: Language;
+  /** PRACTICE only: the slot this task is for. */
+  slot?: PracticeSlot;
 };
 export type Task = PairTask | SingleTask;
 
 export type TaskResult = {
   wordId: number;
   correct: boolean;
-  /** Correct without lifebuoys or "Show answer"; only strong answers count towards the targets. */
+  /** Correct without lifebuoys or "Show answer"; only strong answers pass a practice slot. */
   strong: boolean;
 };
 
@@ -52,34 +56,32 @@ export type WordState = {
   known: boolean;
   attempts: number;
   strongCorrect: number;
-  inARow: number;
   wrong: number;
   seenModes: Partial<Record<SubMode, number>>;
-  /** Like seenModes, but only PRACTICE tasks: every practice mode must be seen there. */
+  /** Like seenModes, but only PRACTICE tasks. */
   practiceModes: Partial<Record<SubMode, number>>;
+  /** Mode that passed each practice slot, null while the slot is open. */
+  slots: Record<PracticeSlot, SubMode | null>;
   introDone: boolean;
-  introFailed: boolean;
   practiceDone: boolean;
   speedPassed: boolean;
   /** Gave up on it this session (MAX_ATTEMPTS reached). */
   struggled: boolean;
 };
 
-export const REQUIRED_STRONG_NEW = 3;
-export const REQUIRED_IN_A_ROW_REVIEW = 2;
-/** Practice tasks after which a word stops repeating (counted as struggled). */
+/** Modes each practice slot can use (filtered per word, see slotModes). */
+export const SLOT_MODES: Record<PracticeSlot, SubMode[]> = {
+  A: ["TEST", "DEFINITION"],
+  B: ["DEFINITION", "INPUT", "BUILDING"],
+};
+/** Tasks (all phases) after which a word stops repeating (counted as struggled). */
 export const MAX_ATTEMPTS = 12;
 /** Try to keep at least this many other tasks between two tasks with the same word. */
 export const MIN_GAP = 3;
 export const PAIR_SIZE = 4;
-/** Words that failed INTRO get one of the easier modes this often. */
-export const EASY_MODE_BIAS = 0.7;
 /** Longest answer (and most words) the letter-building mode is used for. */
 export const MAX_BUILDING_LENGTH = 16;
 export const MAX_BUILDING_WORDS = 2;
-
-const PRACTICE_MODES: SubMode[] = ["TEST", "DEFINITION", "INPUT", "BUILDING"];
-const EASY_MODES: SubMode[] = ["PAIR", "TEST", "DEFINITION"];
 
 export function hasDefinition(word: EngineWord): boolean {
   return !!word.definition_en && word.definition_en.trim().length > 0;
@@ -89,6 +91,15 @@ export function hasDefinition(word: EngineWord): boolean {
 export function fitsBuilding(answer: string): boolean {
   const trimmed = answer.trim();
   return trimmed.length > 0 && trimmed.length <= MAX_BUILDING_LENGTH && trimmed.split(/\s+/).length <= MAX_BUILDING_WORDS;
+}
+
+/** Modes this word can be shown in for a practice slot. */
+export function slotModes(word: EngineWord, slot: PracticeSlot): SubMode[] {
+  return SLOT_MODES[slot].filter((mode) => {
+    if (mode === "DEFINITION") return hasDefinition(word);
+    if (mode === "BUILDING") return fitsBuilding(word.word_en) || fitsBuilding(word.word_pl);
+    return true;
+  });
 }
 
 export class LearningEngine {
@@ -137,18 +148,14 @@ export class LearningEngine {
 
       state.attempts++;
       state.seenModes[task.kind] = (state.seenModes[task.kind] ?? 0) + 1;
-      if (task.phase === "PRACTICE") state.practiceModes[task.kind] = (state.practiceModes[task.kind] ?? 0) + 1;
-      if (result.strong) {
-        state.strongCorrect++;
-        state.inARow++;
-      } else {
-        state.inARow = 0;
-      }
+      if (result.strong) state.strongCorrect++;
       if (!result.correct) state.wrong++;
 
       if (task.phase === "INTRO") {
         state.introDone = true;
-        state.introFailed = !result.strong;
+      } else if (task.phase === "PRACTICE") {
+        state.practiceModes[task.kind] = (state.practiceModes[task.kind] ?? 0) + 1;
+        if (result.strong && task.kind !== "PAIR" && task.slot) state.slots[task.slot] = task.kind;
       } else if (task.phase === "SPEED_CHECK") {
         if (result.strong) state.speedPassed = true;
         else this.speedQueue.push(state.word.id); // comes back at the end
@@ -160,7 +167,7 @@ export class LearningEngine {
   }
 
   /**
-   * "I already know this" for a new word: it skips INTRO and only needs answers in a row.
+   * "I already know this" for a new word: it skips INTRO (the server then schedules it further out).
    * Returns false if the word can't be marked (not new, or already practised).
    */
   markKnown(wordId: number): boolean {
@@ -204,14 +211,19 @@ export class LearningEngine {
     return this.order.map((wordId) => ({ wordId, status: this.statusOf(wordId), current: currentIds.includes(wordId) }));
   }
 
-  /** Share of the session done, 0–1 (rough: words through the speed check, plus practice progress). */
+  /** Share of the session done, 0–1 (words through the speed check, plus intro / practice progress). */
   progress(): number {
     if (!this.order.length) return 1;
     let total = 0;
     for (const state of this.words.values()) {
-      if (state.speedPassed || state.struggled) total += 1;
-      else if (state.practiceDone) total += 0.8;
-      else total += 0.8 * Math.min(1, state.attempts / (PRACTICE_MODES.length + 1));
+      if (state.speedPassed || state.struggled) {
+        total += 1;
+        continue;
+      }
+      const hasIntro = !state.word.isReview && !state.known;
+      const steps = (hasIntro ? 1 : 0) + 2;
+      const done = (hasIntro && state.introDone ? 1 : 0) + (state.slots.A ? 1 : 0) + (state.slots.B ? 1 : 0);
+      total += 0.8 * (done / steps);
     }
     return Math.min(1, total / this.order.length);
   }
@@ -255,22 +267,17 @@ export class LearningEngine {
     const open = [...this.words.values()].filter((state) => !state.practiceDone && !state.struggled);
     if (!open.length) return null;
 
-    const state = this.pickPracticeWord(open);
-    const mode = this.pickMode(state, open.length);
-
-    if (mode === "PAIR") {
-      const others = this.spaced(open.filter((other) => other !== state))
-        .slice(0, PAIR_SIZE - 1)
-        .map((other) => other.word.id);
-      return { id: this.nextId(), phase: "PRACTICE", kind: "PAIR", wordIds: this.shuffle([state.word.id, ...others]), promptLanguage: this.randomLanguage() };
-    }
-
-    return { id: this.nextId(), phase: "PRACTICE", kind: mode, wordId: state.word.id, promptLanguage: this.languageFor(state.word, mode) };
-  }
-
-  /** The open word seen longest ago (and with the fewest attempts), keeping repeats apart. */
-  private pickPracticeWord(open: WordState[]): WordState {
-    return this.spaced(open)[0];
+    const state = this.spaced(open)[0];
+    const slot: PracticeSlot = state.slots.A ? "B" : "A";
+    const mode = this.pickMode(state, slot);
+    return {
+      id: this.nextId(),
+      phase: "PRACTICE",
+      kind: mode as SingleTask["kind"],
+      wordId: state.word.id,
+      promptLanguage: this.languageFor(state.word, mode),
+      slot,
+    };
   }
 
   /** `states` ordered so that recently seen words come last, then by attempts, then randomly. */
@@ -293,37 +300,24 @@ export class LearningEngine {
     });
   }
 
-  private pickMode(state: WordState, openCount: number): SubMode {
-    const allowed = this.allowedModes(state.word).filter((mode) => mode !== "PAIR" || openCount >= PAIR_SIZE);
-
-    let candidates = allowed;
-    if (state.introFailed && this.rng() < EASY_MODE_BIAS) {
-      const easy = allowed.filter((mode) => EASY_MODES.includes(mode));
-      if (easy.length) candidates = easy;
-    }
-
-    // Least seen in this session first, then least practised in earlier sessions.
-    const score = (mode: SubMode) => (state.practiceModes[mode] ?? 0) * 1000 + (state.word.modeStats?.[mode] ?? 0);
+  /**
+   * Mode for a slot: not the mode that passed the other slot, then least seen in this session
+   * (so a repeated slot switches mode), then least practised in earlier sessions, then random.
+   */
+  private pickMode(state: WordState, slot: PracticeSlot): SubMode {
+    const candidates = slotModes(state.word, slot);
+    const other = state.slots[slot === "A" ? "B" : "A"];
+    const score = (mode: SubMode) =>
+      (mode === other ? 1_000_000 : 0) + (state.practiceModes[mode] ?? 0) * 1000 + (state.word.modeStats?.[mode] ?? 0);
     const best = Math.min(...candidates.map(score));
     const top = candidates.filter((mode) => score(mode) === best);
     return top[Math.floor(this.rng() * top.length)];
   }
 
-  /** Practice modes this word can be shown in (PAIR is added when enough words are open). */
-  allowedModes(word: EngineWord): SubMode[] {
-    const modes: SubMode[] = ["PAIR"];
-    for (const mode of PRACTICE_MODES) {
-      if (mode === "DEFINITION" && !hasDefinition(word)) continue;
-      if (mode === "BUILDING" && !fitsBuilding(word.word_en) && !fitsBuilding(word.word_pl)) continue;
-      modes.push(mode);
-    }
-    return modes;
-  }
-
   private languageFor(word: EngineWord, mode: SubMode): Language {
     switch (mode) {
       case "DEFINITION":
-        return "en"; // English definition → Polish word
+        return "en"; // English definition → English word
       case "INPUT":
         return "pl"; // Polish word → type the English word
       case "BUILDING": {
@@ -340,14 +334,7 @@ export class LearningEngine {
 
   private updatePracticeDone(state: WordState): void {
     if (state.practiceDone) return;
-
-    const needsRow = state.word.isReview || state.known;
-    const targetMet = needsRow ? state.inARow >= REQUIRED_IN_A_ROW_REVIEW : state.strongCorrect >= REQUIRED_STRONG_NEW;
-    const allModesSeen = this.allowedModes(state.word)
-      .filter((mode) => mode !== "PAIR")
-      .every((mode) => (state.practiceModes[mode] ?? 0) > 0);
-
-    if (targetMet && allModesSeen) state.practiceDone = true;
+    if (state.slots.A && state.slots.B) state.practiceDone = true;
     else if (state.attempts >= MAX_ATTEMPTS) state.struggled = true;
   }
 
@@ -413,12 +400,11 @@ function newWordState(word: EngineWord): WordState {
     known: false,
     attempts: 0,
     strongCorrect: 0,
-    inARow: 0,
     wrong: 0,
     seenModes: {},
     practiceModes: {},
+    slots: { A: null, B: null },
     introDone: false,
-    introFailed: false,
     practiceDone: false,
     speedPassed: false,
     struggled: false,

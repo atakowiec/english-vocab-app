@@ -4,6 +4,11 @@ This plan turns the design in [LearnEnglish.md](LearnEnglish.md) into working co
 `master` (after the `feat/learn-mode` merge, `8437b3a`). It is split into phases that can each be merged on their own;
 every phase ends with something you can run and test.
 
+> **Revision 2026-11-29 – new learning flow and review schedule.** PRACTICE is now two tasks per word (slot A: Test or
+> Definition, slot B: Definition, Input or Building; a failed slot repeats) instead of "every mode + 3 strong / 2 in a
+> row". Reviews now happen after 3–7, 14–21 and 60 days, then the word is mastered for good. The sections below are
+> updated to match; implemented in `learning/engine.ts` and `learning-progress.service.ts`.
+
 ---
 
 ## 0. Where we are today
@@ -47,7 +52,7 @@ every phase ends with something you can run and test.
 
 ## 1. Core concepts (shared vocabulary for the rest of the plan)
 
-- **Session**: one run of Learning Mode with **20 words** (`SESSION_SIZE = 20`).
+- **Session**: one run of Learning Mode with **10, 15 or 20 words** (picked in the lobby, default 20).
 - **New word**: the user has no progress for it yet (`stage = 0`).
 - **Review word**: learned before and now due (`nextReviewAt <= now`).
 - **Task**: one thing on screen. Most tasks cover one word; a Pair task covers 4.
@@ -56,13 +61,16 @@ every phase ends with something you can run and test.
 | Stage | Meaning | Next due after it is passed |
 |---|---|---|
 | 0 | new / not learned | – |
-| 1 | learned in a session (first appearance) | +1–2 days |
-| 2 | first review passed | +4–7 days |
-| 3 | second review passed | +14 days |
-| 4 | third review passed → **mastered** | never (or a long "maintenance" interval, later) |
+| 1 | learned in a session (first appearance) | first review after +3–7 days |
+| 2 | first review passed (or new word marked "I already know this") | second review after +14–21 days |
+| 3 | second review passed | third, final review after +60 days |
+| 4 | third review passed → **mastered** | never shown again |
 
-A word that fails its review (wrong in the final speed check, or needs too many attempts) drops back one stage
-(minimum 1) and is due again the next day.
+Every interval is counted from the session that reached the stage, so the second review is 14–21 days after the
+first review, not after the first session.
+
+A word that fails its review (practice slots or speed check not passed, e.g. the session was quit after a wrong answer
+or the 12-attempt cap was hit) drops back one stage (minimum 1) and is due again the next day.
 
 - **Strong vs weak correct**: correct without help is *strong*. Correct after using a lifebuoy is *weak*: it is saved
   but doesn't count towards "learned". "Show answer" always counts as wrong.
@@ -96,10 +104,12 @@ correctly. It updates this from scored answers.
    on `LearnEntry`.
 4. **Session evaluation** – new `LearningProgressService.evaluateSession(session)`:
    - Load the session's `LearnEntry` rows grouped by word.
-   - A word is **passed** in the session if its last `SPEED_CHECK` answer is strong-correct *and* it reached the
-     required number of strong correct answers (see the engine rules in Phase 2). Otherwise it is **struggled**.
-   - New word passed → stage 1, due in `random(1, 2)` days.
-   - Review word passed → stage + 1, due according to the table above (stage 4 → `nextReviewAt = null`).
+   - A word is **passed** in the session if it has a strong-correct `SPEED_CHECK` answer *and* passed both practice
+     slots: one strong PRACTICE answer in `TEST`/`DEFINITION` and a second, different strong PRACTICE answer in
+     `DEFINITION`/`INPUT`/`BUILDING` (`passedPracticeSlots`, see the engine rules in Phase 2). Otherwise it is
+     **struggled**.
+   - New word passed → stage 1, due in `random(3, 7)` days ("already known" → stage 2, due in `random(14, 21)` days).
+   - Review word passed → stage + 1, due according to the table above (stage 4 → `nextReviewAt = null`, mastered).
    - Review word struggled → `stage = max(1, stage - 1)`, `lapses + 1`, due tomorrow.
    - New word struggled → stays stage 0 (it gets offered again in a later session).
    - Update `modeStats` from every answer.
@@ -126,7 +136,8 @@ correctly. It updates this from scored answers.
 9. **User data**: add `learningProgress { newAvailable, dueToday, inReview, mastered }` to `UserDataDto` so the home
    screen and lobby can show "8 words to review today".
 10. **Tests** (`learning-progress.service.spec.ts`, plus `words.service.spec.ts`):
-    - stage transitions for new/review × passed/struggled, including stage 4 and the minimum of 1
+    - stage transitions for new/review × passed/struggled, including stage 4 (mastered, no date) and the minimum of 1
+   - `passedPracticeSlots`: one answer can't pass both slots, INTRO answers don't count
     - weak and revealed answers don't count as strong
     - evaluation is idempotent (`evaluated` flag)
     - selection: reviews first and capped, new words fill up, banned and reported words are excluded, short pools
@@ -170,15 +181,17 @@ correctly. It updates this from scored answers.
    - **INTRO** (new words only; reviews skip it): each new word appears once in `PAIR`, `TEST` or `DEFINITION`.
      Group them into Pair tasks of 4 where possible; leftovers (fewer than 4) get `TEST` or `DEFINITION` (only words
      with a `definition_en`). A wrong answer sets `introFailed`.
-   - **PRACTICE**: every word must appear in every practice mode at least once (`TEST, DEFINITION, INPUT, BUILDING`,
-     plus `PAIR` when 4 words are still open), *and* reach its target:
-     - new word: `REQUIRED_STRONG_NEW = 3` strong correct answers
-     - review word: `REQUIRED_IN_A_ROW_REVIEW = 2` correct answers in a row
-     - mode choice: the mode this word has seen least (session `seenModes` + server `modeStats`); words with
-       `introFailed` prefer `PAIR / TEST / DEFINITION` (weighted random, e.g. 70%)
+   - **PRACTICE**: every word (new, review or "already known") gets **two tasks**, in this order:
+     - slot A: `TEST` or `DEFINITION`
+     - slot B: `DEFINITION`, `INPUT` or `BUILDING`, not the mode that passed slot A when another one is available
+     - only a strong answer passes a slot; otherwise the same slot comes back later, in a mode of that slot not used
+       yet this session when possible
+     - mode choice inside a slot: least seen in this session, then least practised before (server `modeStats`)
+     - `DEFINITION` only for words with a definition, `BUILDING` only when the answer fits the tiles
+     - no `PAIR` in practice (only in INTRO)
      - spacing: never show the same word twice in a row; keep at least `MIN_GAP = 3` other tasks between repeats when
        possible
-     - a word is finished in PRACTICE once its target is met and every mode has been seen
+     - a word is finished in PRACTICE once both slots are passed
    - **SPEED_CHECK**: every word gets a `SPEED_TEST` task; a wrong answer puts it back at the end of the queue until it
      is answered correctly (the doc says "unless the user gives correct answer").
    - **DONE** when every word has `speedPassed`.
@@ -187,8 +200,8 @@ correctly. It updates this from scored answers.
 3. **Random choice through an injected RNG** (`createSession(words, rng = Math.random)`), so tests are deterministic.
 4. **Tests**: add Jest to the app (`jest-expo` preset, `npm test` script) and cover:
    - new words go through INTRO, reviews skip it
-   - targets: 3 strong for new, 2 in a row for review; weak and revealed answers don't count
-   - every practice mode is seen
+   - two practice tasks per word (slot A then slot B, different modes); weak and revealed answers don't pass a slot
+   - a failed slot repeats in another mode of the same slot
    - no back-to-back repeats; repeats are spaced
    - speed check repeats until correct
    - `MAX_ATTEMPTS` ends the loop
@@ -378,9 +391,11 @@ A minimal first release is phases 1–3 plus the recap screen from phase 6: play
    ANSWER: type the translation
 4. **Mastered words** – never shown again, or a long maintenance interval (e.g. +60 days)?
    ANSWER: long maintenance interval
+   UPDATE 2026-11-29: never shown again after the third review (60 days)
 5. **Targets** – are 3 strong correct for new words and 2 in a row for reviews right? They are constants, so easy to
    tune.
    ANSWER: yes
+   UPDATE 2026-11-29: replaced by two practice slots per word (a failed slot repeats)
 6. **Session length** – fixed at 20, or let the user pick 10/20/30 in the lobby?
    ANSWER: let user pick 10, 15, 20
 

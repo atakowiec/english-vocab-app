@@ -5,11 +5,10 @@ import {
   LearningEngine,
   MAX_ATTEMPTS,
   MIN_GAP,
-  REQUIRED_IN_A_ROW_REVIEW,
-  REQUIRED_STRONG_NEW,
+  SLOT_MODES,
   taskWordIds,
 } from "./engine.ts";
-import type { EngineWord, Task } from "./engine.ts";
+import type { EngineWord, SingleTask as SingleTaskT, Task } from "./engine.ts";
 
 /** Small deterministic PRNG (mulberry32) so runs are repeatable. */
 function seeded(seed: number): () => number {
@@ -82,15 +81,49 @@ describe("LearningEngine", () => {
     assert.ok(play(engine).every((t) => t.phase !== "INTRO"));
   });
 
-  it("shows every word in every practice mode it supports", () => {
-    const engine = new LearningEngine(makeWords(6), seeded(4));
+  it("gives every word exactly two practice tasks: slot A then slot B, in different modes", () => {
+    const engine = new LearningEngine(makeWords(8, 3), seeded(4));
     const tasks = play(engine);
-    for (let id = 1; id <= 6; id++) {
-      const modes = new Set(tasks.filter((t) => t.phase === "PRACTICE" && taskWordIds(t).includes(id)).map((t) => t.kind));
-      for (const mode of ["TEST", "DEFINITION", "INPUT", "BUILDING"]) {
-        assert.ok(modes.has(mode as Task["kind"]), `word ${id} missed ${mode}`);
-      }
+    for (let id = 1; id <= 8; id++) {
+      const practice = tasks.filter((t) => t.phase === "PRACTICE" && taskWordIds(t).includes(id)) as SingleTaskT[];
+      assert.equal(practice.length, 2, `word ${id} had ${practice.length} practice tasks`);
+      assert.equal(practice[0].slot, "A");
+      assert.ok(SLOT_MODES.A.includes(practice[0].kind), `word ${id} slot A used ${practice[0].kind}`);
+      assert.equal(practice[1].slot, "B");
+      assert.ok(SLOT_MODES.B.includes(practice[1].kind), `word ${id} slot B used ${practice[1].kind}`);
+      assert.notEqual(practice[0].kind, practice[1].kind);
     }
+  });
+
+  it("never uses Pair mode in practice", () => {
+    const engine = new LearningEngine(makeWords(12), seeded(18));
+    assert.ok(play(engine).every((t) => t.phase !== "PRACTICE" || t.kind !== "PAIR"));
+  });
+
+  it("repeats a failed slot, in another mode of the same slot when possible", () => {
+    const engine = new LearningEngine(makeWords(4, 4), seeded(19));
+    let failedFirst = false;
+    const tasks = play(engine, (task, wordId) => {
+      if (wordId === 1 && task.phase === "PRACTICE" && !failedFirst) {
+        failedFirst = true;
+        return false;
+      }
+      return true;
+    });
+    const practice = tasks.filter((t) => t.phase === "PRACTICE" && taskWordIds(t).includes(1)) as SingleTaskT[];
+    assert.equal(practice.length, 3);
+    assert.deepEqual(practice.map((t) => t.slot), ["A", "A", "B"]);
+    assert.notEqual(practice[0].kind, practice[1].kind);
+    assert.equal(engine.statusOf(1), "done");
+  });
+
+  it("does not pass a slot with a hinted answer", () => {
+    const engine = new LearningEngine(makeWords(1, 1), seeded(7));
+    const first = engine.nextTask()!;
+    engine.applyResult(first, [{ wordId: 1, correct: true, strong: false }]);
+    assert.equal(engine.words.get(1)!.slots.A, null);
+    const second = engine.nextTask() as SingleTaskT;
+    assert.equal(second.slot, "A");
   });
 
   it("never uses Definition mode for words without a definition", () => {
@@ -102,34 +135,6 @@ describe("LearningEngine", () => {
     const words = makeWords(4, 0, { word_en: "an extremely long english phrase", word_pl: "bardzo długie polskie wyrażenie" });
     const engine = new LearningEngine(words, seeded(6));
     assert.ok(play(engine).every((t) => t.kind !== "BUILDING"));
-  });
-
-  it(`needs ${REQUIRED_STRONG_NEW} strong answers for a new word and ignores hinted ones`, () => {
-    const engine = new LearningEngine(makeWords(1), seeded(7));
-    let strongGiven = 0;
-    for (let task = engine.nextTask(); task && task.phase !== "SPEED_CHECK"; task = engine.nextTask()) {
-      // Alternate: correct with a hint (weak), then correct without help.
-      const strong = engine.words.get(1)!.attempts % 2 === 1;
-      if (strong) strongGiven++;
-      engine.applyResult(task, [{ wordId: 1, correct: true, strong }]);
-    }
-    const state = engine.words.get(1)!;
-    assert.ok(state.strongCorrect >= REQUIRED_STRONG_NEW);
-    assert.equal(state.strongCorrect, strongGiven);
-    assert.ok(state.practiceDone);
-  });
-
-  it(`needs ${REQUIRED_IN_A_ROW_REVIEW} correct answers in a row for a review`, () => {
-    const engine = new LearningEngine(makeWords(1, 1), seeded(8));
-    const pattern = [true, false, true, true, true, true, true, true];
-    let i = 0;
-    for (let task = engine.nextTask(); task && task.phase === "PRACTICE"; task = engine.nextTask()) {
-      const correct = pattern[i++] ?? true;
-      engine.applyResult(task, [{ wordId: 1, correct, strong: correct }]);
-    }
-    const state = engine.words.get(1)!;
-    assert.ok(state.inARow >= REQUIRED_IN_A_ROW_REVIEW);
-    assert.ok(state.practiceDone);
   });
 
   it("repeats the speed check until the word is answered correctly", () => {
@@ -186,7 +191,7 @@ describe("LearningEngine", () => {
     }
   });
 
-  it("markKnown skips INTRO for that word and switches it to answers in a row", () => {
+  it("markKnown skips INTRO for that word and keeps the two practice tasks", () => {
     const engine = new LearningEngine(makeWords(6), seeded(13));
     assert.equal(engine.markKnown(3), true);
     assert.equal(engine.markKnown(3), false); // already known
@@ -194,7 +199,7 @@ describe("LearningEngine", () => {
     const tasks = play(engine);
     assert.ok(tasks.filter((t) => t.phase === "INTRO").every((t) => !taskWordIds(t).includes(3)));
     const practice3 = tasks.filter((t) => t.phase === "PRACTICE" && taskWordIds(t).includes(3));
-    assert.ok(practice3.length >= 1);
+    assert.equal(practice3.length, 2);
     assert.equal(engine.statusOf(3), "done");
   });
 
