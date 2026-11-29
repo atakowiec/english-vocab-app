@@ -10,8 +10,9 @@ import LearnEntry from '../learn-status/entity/learn-entry.entity';
 import { LearningMode, LearningSubMode } from '../app.types';
 import { LearningProgressService } from '../learn-status/learning-progress.service';
 import UserDataDto from '../user/dto/user-data.dto';
-import { localDay, periodStarts, safeTimezone, streakFromDays, utcOffsetString } from '../utils/timezone.util';
+import { localDay, periodStarts, safeTimezone, streakFromDays } from '../utils/timezone.util';
 import LearningStatsDto from '../user/dto/learning-stats.dto';
+import DailyActivity from '../learn-status/entity/daily-activity.entity';
 
 @Injectable()
 export class UserDataService {
@@ -20,6 +21,8 @@ export class UserDataService {
     private readonly userRepository: Repository<User>,
     @InjectRepository(LearnEntry)
     private readonly learnEntryRepository: Repository<LearnEntry>,
+    @InjectRepository(DailyActivity)
+    private readonly dailyActivityRepository: Repository<DailyActivity>,
     private readonly learningProgressService: LearningProgressService,
   ) {
     // empty
@@ -113,21 +116,20 @@ export class UserDataService {
     return (await this.getStreakInfo(user)).streak;
   }
 
-  /** The streak, and whether today already counts toward it, in the user's time zone. */
+  /**
+   * The streak, and whether today already counts toward it, in the user's time zone. Reads the
+   * daily activity rows (one per active day), newest first.
+   */
   async getStreakInfo(user: User, now: Date = new Date()): Promise<{ streak: number; playedToday: boolean }> {
-    const timeZone = safeTimezone(user.timezone);
-    // Days are grouped with today's UTC offset (numeric, so no time zone tables are needed).
-    const rawDays = await this.learnEntryRepository
-      .createQueryBuilder('entry')
-      .select("DISTINCT DATE_FORMAT(CONVERT_TZ(entry.date, '+00:00', :offset), '%Y-%m-%d')", 'day')
-      .where('entry.userId = :userId', { userId: user.id })
-      .setParameter('offset', utcOffsetString(now, timeZone))
-      .orderBy('day', 'DESC')
-      .getRawMany<{ day: string }>();
+    const rows = await this.dailyActivityRepository.find({
+      where: { user: { id: user.id } },
+      select: { day: true },
+      order: { day: 'DESC' },
+    });
 
     return streakFromDays(
-      rawDays.map((row) => row.day),
-      localDay(now, timeZone),
+      rows.map((row) => row.day),
+      localDay(now, safeTimezone(user.timezone)),
     );
   }
 

@@ -1,4 +1,6 @@
 import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { addDailyActivity } from './daily-activity';
+import { safeTimezone } from '../utils/timezone.util';
 import { User } from '../user/user.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import LearnEntry from './entity/learn-entry.entity';
@@ -146,6 +148,7 @@ export class LearningService {
 
       if (entries.length) {
         await manager.createQueryBuilder().insert().into(LearnEntry).values(entries).orIgnore().execute();
+        await addDailyActivity(manager, user.id, safeTimezone(user.timezone), acceptedAnswers);
       }
     });
 

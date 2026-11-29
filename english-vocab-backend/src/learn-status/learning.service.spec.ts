@@ -39,6 +39,8 @@ describe('LearningService', () => {
   const txManager = {
     find: jest.fn(),
     createQueryBuilder: jest.fn(() => insertQb),
+    // daily activity upsert
+    query: jest.fn(),
   };
   const repo = {
     count: jest.fn(),
@@ -126,6 +128,11 @@ describe('LearningService', () => {
       expect(event).toBe('words.learned');
       expect(eventUser).toBe(user);
       expect(scored.map((a) => a.correct)).toEqual([true, false]);
+
+      // Both answers land on today's daily activity row, in the same transaction.
+      const [sql, params] = txManager.query.mock.calls.at(-1) as [string, unknown[]];
+      expect(sql).toContain('daily_activity');
+      expect(params.slice(2)).toEqual([2, 1]);
     });
 
     it('ignores client-supplied "correct" and "date" fields', async () => {

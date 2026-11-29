@@ -8,9 +8,19 @@ import LearnEntry from '../learn-status/entity/learn-entry.entity';
 import LearningSession from '../learn-status/entity/learning-session.entity';
 import WordProgress from '../learn-status/entity/word-progress.entity';
 import { WordReport } from '../words/dto/word-report.entity';
+import DailyActivity from '../learn-status/entity/daily-activity.entity';
 
 /** Every entity, in one place for the app and the migration CLI. */
-export const ENTITIES = [User, WordStatus, WordEntity, LearnEntry, LearningSession, WordProgress, WordReport];
+export const ENTITIES = [
+  User,
+  WordStatus,
+  WordEntity,
+  LearnEntry,
+  LearningSession,
+  WordProgress,
+  WordReport,
+  DailyActivity,
+];
 
 export type DbEnv = {
   DB_HOST: string;

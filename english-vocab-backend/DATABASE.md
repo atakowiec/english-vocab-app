@@ -39,6 +39,8 @@ npm run db:setup              # in english-vocab-backend/
 - The `UtcTimes` migration converted older data, which was written in the app server's local time,
   from `DB_LEGACY_TIMEZONE` (default `Europe/Warsaw`) to UTC. Set `DB_LEGACY_TIMEZONE=UTC` before
   running it on a database whose app server already ran in UTC.
+- `daily_activity` has one row per user per local day with answers (kept up to date in the same
+  transaction that saves answers). The streak and "played today" read it instead of `learn_entry`.
 
 ## Changing an entity
 

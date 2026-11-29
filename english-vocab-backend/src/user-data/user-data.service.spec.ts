@@ -4,6 +4,7 @@ import { Repository, SelectQueryBuilder } from 'typeorm';
 import { UserDataService } from './user-data.service';
 import { User } from '../user/user.entity';
 import LearnEntry from '../learn-status/entity/learn-entry.entity';
+import DailyActivity from '../learn-status/entity/daily-activity.entity';
 import { LearningProgressService } from '../learn-status/learning-progress.service';
 import { addDays, localDay } from '../utils/timezone.util';
 
@@ -37,6 +38,7 @@ describe('UserDataService', () => {
   let service: UserDataService;
   let userRepo: jest.Mocked<Repository<User>>;
   let entryRepo: jest.Mocked<Repository<LearnEntry>>;
+  let activityRepo: { find: jest.Mock };
 
   beforeEach(async () => {
     const userRepoMock: Partial<jest.Mocked<Repository<User>>> = {
@@ -56,6 +58,7 @@ describe('UserDataService', () => {
         UserDataService,
         { provide: getRepositoryToken(User), useValue: userRepoMock },
         { provide: getRepositoryToken(LearnEntry), useValue: entryRepoMock },
+        { provide: getRepositoryToken(DailyActivity), useValue: { find: jest.fn() } },
         {
           provide: LearningProgressService,
           useValue: {
@@ -70,6 +73,7 @@ describe('UserDataService', () => {
     service = module.get(UserDataService);
     userRepo = module.get(getRepositoryToken(User));
     entryRepo = module.get(getRepositoryToken(LearnEntry));
+    activityRepo = module.get(getRepositoryToken(DailyActivity));
   });
 
   it('should be defined', () => {
@@ -186,25 +190,25 @@ describe('UserDataService', () => {
   const now = new Date('2026-06-30T22:30:00Z'); // 1 Jul, 00:30 in Warsaw
   const day = (offset: number) => addDays(localDay(now, 'Europe/Warsaw'), -offset);
 
-  it('getUserStreak computes consecutive days from distinct local days', async () => {
-    const qb = createMockQb<LearnEntry>();
-    (entryRepo.createQueryBuilder as jest.Mock).mockReturnValue(qb);
+  it('getStreakInfo counts consecutive local days from the daily activity rows', async () => {
+    const days = (...offsets: number[]) => offsets.map((offset) => ({ day: day(offset) }));
 
     // today, yesterday, then a gap
-    qb.getRawMany.mockResolvedValueOnce([{ day: day(0) }, { day: day(1) }, { day: day(3) }]);
+    activityRepo.find.mockResolvedValueOnce(days(0, 1, 3));
     await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({ streak: 2, playedToday: true });
-    expect(String(qb.select.mock.calls[0][0])).toContain('CONVERT_TZ(entry.date');
-    expect(qb.setParameter).toHaveBeenCalledWith('offset', '+02:00');
+    expect(activityRepo.find).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { user: { id: 11 } }, order: { day: 'DESC' } }),
+    );
 
     // streak may end yesterday
-    qb.getRawMany.mockResolvedValueOnce([{ day: day(1) }, { day: day(2) }, { day: day(3) }]);
+    activityRepo.find.mockResolvedValueOnce(days(1, 2, 3));
     await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({ streak: 3, playedToday: false });
 
     // last activity 2+ days ago -> 0
-    qb.getRawMany.mockResolvedValueOnce([{ day: day(4) }]);
+    activityRepo.find.mockResolvedValueOnce(days(4));
     await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({ streak: 0, playedToday: false });
 
-    qb.getRawMany.mockResolvedValueOnce([]);
+    activityRepo.find.mockResolvedValueOnce([]);
     await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({ streak: 0, playedToday: false });
   });
 });
