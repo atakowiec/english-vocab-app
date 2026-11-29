@@ -1,33 +1,68 @@
 import BackButton from "@/components/BackButton";
-import { StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { ThemedView } from "@/components/theme/ThemedView";
-import Ionicons from '@expo/vector-icons/Ionicons';
+import Ionicons from "@expo/vector-icons/Ionicons";
+import FontAwesome from "@expo/vector-icons/FontAwesome";
 import { ThemedText } from "@/components/theme/ThemedText";
 import { DifficultySelector } from "@/components/speed-mode/DifficultySelector";
+import TimerRing from "@/components/speed-mode/TimerRing";
 import { useThemeColors } from "@/hooks/theme/useThemeColor";
 import ThemedButton from "@/components/theme/ThemedButton";
-import FontAwesome from "@expo/vector-icons/FontAwesome";
 import { usePreferences } from "@/context/PreferencesContext";
 import { router } from "expo-router";
 import { useUserDataStore } from "@/hooks/store/userDataStore";
-import { ANSWER_TIME, Difficulty, DIFFICULTY_PREFERENCE_KEY, toDifficulty } from "@/constants/speedMode";
+import {
+  ANSWER_TIME,
+  BEST_SCORES_PREFERENCE_KEY,
+  Difficulty,
+  DIFFICULTY_INFO,
+  DIFFICULTY_PREFERENCE_KEY,
+  SESSION_LENGTH,
+  toBestScores,
+  toDifficulty
+} from "@/constants/speedMode";
 import { useGlobalLearningContext } from "@/context/GlobalLearningContext";
 import { useAppContext } from "@/context/AppContext";
 
 export type { Difficulty } from "@/constants/speedMode";
 
-export default function SpeedModeLobby() {
-  const {setLoadingVisible} = useAppContext()
+const FLAME = "#FF9408";
+
+function Stat({ value, label }: { value: string | number; label: string }) {
+  return (
+    <View style={styles.stat}>
+      <ThemedText type="subtitle">{value}</ThemedText>
+      <ThemedText type="small" colorKey="text_secondary">{label}</ThemedText>
+    </View>
+  );
+}
+
+function Rule({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: string }) {
   const colors = useThemeColors();
-  const userData = useUserDataStore()
+  return (
+    <View style={styles.rule}>
+      <View style={[styles.ruleIcon, { backgroundColor: colors.background_blue_3 }]}>
+        <Ionicons name={icon} size={16} color={colors.accent_blue}/>
+      </View>
+      <ThemedText colorKey="text_secondary" style={{ flex: 1, fontSize: 15 }}>{text}</ThemedText>
+    </View>
+  );
+}
+
+export default function SpeedModeLobby() {
+  const { setLoadingVisible } = useAppContext()
+  const colors = useThemeColors();
+  const progress = useUserDataStore(data => data.speedModeProgress)
   const { getPreference, setPreference } = usePreferences();
   // Read the preference on every render instead of copying it into state once: preferences load
   // asynchronously, so a copy taken on the first render would always be the default.
   const difficulty = toDifficulty(getPreference(DIFFICULTY_PREFERENCE_KEY))
   const setDifficulty = (value: Difficulty) => setPreference(DIFFICULTY_PREFERENCE_KEY, value)
+  const bestScores = toBestScores(getPreference(BEST_SCORES_PREFERENCE_KEY))
   const { startSession } = useGlobalLearningContext()
 
   const time = ANSWER_TIME[difficulty]
+  const accuracy = progress.allAnswers > 0 ? `${Math.round(progress.correctAnswers / progress.allAnswers * 100)}%` : "–"
 
   async function start() {
     setLoadingVisible(true);
@@ -38,50 +73,62 @@ export default function SpeedModeLobby() {
   }
 
   return (
-    <ThemedView style={{ flex: 1, padding: 10 }}>
+    <ThemedView style={styles.screen}>
       <View style={styles.topBox}>
         <BackButton/>
-        <ThemedView colorKey={"background_blue_2"} style={styles.streakBox}>
-          <Ionicons name="flame-sharp" size={30} color="#F29D38"/>
-          <ThemedText style={{ fontSize: 19 }}>
-            {userData?.speedModeProgress?.streak || 0}
-          </ThemedText>
+        <ThemedView colorKey="background_blue_2" style={styles.streakBox}
+                    accessibilityLabel={`${progress.streak} correct answers in a row`}>
+          <Ionicons name="flame" size={24} color={progress.streak > 0 ? FLAME : colors.text_secondary}/>
+          <ThemedText style={{ fontSize: 19 }}>{progress.streak}</ThemedText>
+          <ThemedText type="small" colorKey="text_secondary">in a row</ThemedText>
         </ThemedView>
       </View>
-      <View style={styles.titleBox}>
-        <ThemedText type={"title"}>
-          Speed Test Mode
-        </ThemedText>
-      </View>
-      <View style={styles.bottomBox}>
-        <DifficultySelector difficulty={difficulty} setDifficulty={setDifficulty}/>
-        <ThemedView colorKey={"background_blue_2"} style={styles.infoBox}>
-          <View style={styles.infoHeader}>
-            <Ionicons name="information-circle-outline" size={24} color={colors.text_secondary}/>
-            <ThemedText style={{ fontWeight: "bold" }} colorKey={"text_secondary"}>
-              How to play
+
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={styles.hero}>
+          <TimerRing seconds={time}/>
+          <View style={{ alignItems: "center", gap: 4 }}>
+            <ThemedText type="title">Speed Test</ThemedText>
+            <ThemedText colorKey="text_secondary">
+              {SESSION_LENGTH} words · {DIFFICULTY_INFO[difficulty].tagline.toLowerCase()}
             </ThemedText>
           </View>
-          <ThemedText style={{ fontSize: 15 }} colorKey={"text_secondary"}>
-            Speed Test Mode challenges you to react quickly: you’ll be shown one word and four possible answers, but you
-            have only <ThemedText style={{ fontSize: 15 }}>{time} seconds</ThemedText> to choose the correct one. If the
-            timer runs out, the question is lost - so stay sharp and make your choice fast
-          </ThemedText>
-        </ThemedView>
-        <View style={styles.bottomButtons}>
+        </View>
+
+        <View style={styles.bottomBox}>
+          <View style={[styles.stats, { backgroundColor: colors.background_blue_2 }]}>
+            <Stat value={accuracy} label="accuracy"/>
+            <View style={[styles.statDivider, { backgroundColor: colors.background_blue_3 }]}/>
+            <Stat value={progress.allAnswers} label="answered"/>
+            <View style={[styles.statDivider, { backgroundColor: colors.background_blue_3 }]}/>
+            <Stat value={progress.correctAnswers} label="correct"/>
+          </View>
+
+          <DifficultySelector difficulty={difficulty} setDifficulty={setDifficulty} bestScores={bestScores}/>
+
+          <View style={[styles.rules, { backgroundColor: colors.background_blue_2 }]}>
+            <Rule icon="grid-outline" text="One word, four answers: pick the right translation."/>
+            <Rule icon="timer-outline" text={`Answer within ${time} seconds or the question is lost.`}/>
+            <Rule icon="flame-outline" text="Every correct answer grows your streak; a miss resets it."/>
+          </View>
+
           <ThemedButton style={styles.startButton} onPress={start}>
-            <FontAwesome name={"play"} size={18} color={colors.background_blue_1}/>
-            <ThemedText colorKey={"background_blue_1"}>
-              Start
+            <FontAwesome name="play" size={18} color={colors.background_blue_1}/>
+            <ThemedText colorKey="background_blue_1" style={{ fontWeight: "600" }}>
+              Start · {DIFFICULTY_INFO[difficulty].label}
             </ThemedText>
           </ThemedButton>
         </View>
-      </View>
+      </ScrollView>
     </ThemedView>
   )
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    padding: 10,
+  },
   topBox: {
     flexDirection: "row",
     alignItems: "center",
@@ -95,35 +142,60 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",
-    gap: 10,
+    gap: 8,
   },
-  titleBox: {
-    alignItems: "center",
+  content: {
+    flexGrow: 1,
+    justifyContent: "space-between",
+    gap: 24,
+    paddingTop: 10,
+  },
+  hero: {
     flex: 1,
-    marginTop: "25%"
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 18,
+    minHeight: 240,
   },
   bottomBox: {
-    gap: 15,
+    gap: 12,
   },
-  infoBox: {
-    padding: 20,
-    borderRadius: 20,
-    gap: 15,
-  },
-  infoHeader: {
+  stats: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 15,
+    borderRadius: 20,
+    paddingVertical: 14,
   },
-  bottomButtons: {
+  stat: {
+    flex: 1,
+    alignItems: "center",
+    gap: 2,
+  },
+  statDivider: {
+    width: 1,
+    height: 30,
+  },
+  rules: {
+    borderRadius: 20,
+    padding: 16,
+    gap: 12,
+  },
+  rule: {
     flexDirection: "row",
-    gap: 10,
+    alignItems: "center",
+    gap: 12,
+  },
+  ruleIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
   },
   startButton: {
-    flex: 1,
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",
     gap: 10,
-  }
+  },
 })

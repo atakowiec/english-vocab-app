@@ -3,7 +3,14 @@ import {usePreferences} from "@/context/PreferencesContext";
 import {useUserDataStore} from "@/hooks/store/userDataStore";
 import {GameStage, ProgressData, toQuestion, useGlobalLearningContext, WordType} from "@/context/GlobalLearningContext";
 import {useReportContext} from "@/context/ReportContext";
-import {ANSWER_TIME, DIFFICULTY_PREFERENCE_KEY, toDifficulty} from "@/constants/speedMode";
+import {
+  ANSWER_TIME,
+  BEST_SCORES_PREFERENCE_KEY,
+  DIFFICULTY_PREFERENCE_KEY,
+  SESSION_LENGTH,
+  toBestScores,
+  toDifficulty
+} from "@/constants/speedMode";
 
 export type {WordType} from "@/context/GlobalLearningContext";
 
@@ -20,18 +27,18 @@ type SpeedModeContextData = {
   onAnswerClick: (answer: string) => void;
   sessionComplete: boolean;
   score: { correct: number; total: number };
+  /** The finished run beat the previous best score on this difficulty. */
+  newBest: boolean;
   showReportModal: () => void;
   /** True when loading questions failed and nothing is left in the queue. */
   loadError: boolean;
   retryLoading: () => void;
 }
 
-const SESSION_LENGTH = 10;
-
 const SpeedModeContext = createContext<SpeedModeContextData | null>(null)
 
 export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
-  const {getPreference} = usePreferences()
+  const {getPreference, setPreference} = usePreferences()
   const difficulty = toDifficulty(getPreference(DIFFICULTY_PREFERENCE_KEY));
   const answerTime = ANSWER_TIME[difficulty]
   const userData = useUserDataStore()
@@ -54,6 +61,7 @@ export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
     score,
   } = useGlobalLearningContext()
   const [sessionComplete, setSessionComplete] = useState(false)
+  const [newBest, setNewBest] = useState(false)
 
   useEffect(() => {
     setAnswerTime(answerTime)
@@ -80,10 +88,17 @@ export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
   }, [recordAnswer, userData]);
 
   const complete = useCallback(() => {
+    const bestScores = toBestScores(getPreference(BEST_SCORES_PREFERENCE_KEY));
+    const previous = bestScores[difficulty];
+    if (previous === undefined || score.correct > previous) {
+      setPreference(BEST_SCORES_PREFERENCE_KEY, {...bestScores, [difficulty]: score.correct});
+      // The first run on a difficulty sets the bar, it isn't a record yet.
+      setNewBest(previous !== undefined);
+    }
     setSessionComplete(true);
     setStage("counting");
     void finishSession();
-  }, [setStage, finishSession]);
+  }, [setStage, finishSession, getPreference, setPreference, difficulty, score.correct]);
 
   const onProgressEnd = useCallback(() => {
     if (sessionComplete) return;
@@ -138,6 +153,7 @@ export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
       onAnswerClick,
       sessionComplete,
       score,
+      newBest,
       showReportModal,
       loadError,
       retryLoading: () => void startSession("SPEED_TEST"),

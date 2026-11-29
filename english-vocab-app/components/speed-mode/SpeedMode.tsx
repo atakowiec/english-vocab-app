@@ -17,7 +17,7 @@ const {height, width} = Dimensions.get("window");
 
 export default function SpeedMode() {
   const [countdown, setCountdown] = useState(5);
-  const { setProgressData, progressData, started, setStage, progressCallback, answerTime, currentWord, sessionComplete, score, loadError, retryLoading } = useSpeedModeData()
+  const { setProgressData, progressData, started, setStage, progressCallback, answerTime, currentWord, sessionComplete, score, newBest, loadError, retryLoading } = useSpeedModeData()
   const hasQuestion = !!currentWord
 
   useEffect(() => {
@@ -54,7 +54,9 @@ export default function SpeedMode() {
       {sessionComplete ? <ThemedView style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 18 }}>
         <ThemedText type="title">Session complete</ThemedText>
         <ThemedText type="subtitle">{score.correct} / {score.total} correct</ThemedText>
-        <ThemedButton onPress={() => router.replace(HOME_ROUTE)}>Back to home</ThemedButton>
+        {newBest && <ThemedText type="defaultSemiBold" style={{ color: "#F2C94C" }}>🏆 New best score!</ThemedText>}
+        <ThemedButton onPress={() => router.replace("/(app)/modes/speed-mode-lobby")}>Play again</ThemedButton>
+        <ThemedButton type="secondary" onPress={() => router.replace(HOME_ROUTE)}>Back to home</ThemedButton>
       </ThemedView> : !currentWord ? <ThemedView style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}>
         <ThemedText type="subtitle">{loadError ? "Could not load questions" : "Loading questions…"}</ThemedText>
         {loadError && <ThemedButton onPress={retryLoading}>Try again</ThemedButton>}
