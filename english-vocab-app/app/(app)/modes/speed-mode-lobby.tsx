@@ -22,6 +22,7 @@ import {
 } from "@/constants/speedMode";
 import { useGlobalLearningContext } from "@/context/GlobalLearningContext";
 import { useAppContext } from "@/context/AppContext";
+import { useOnline } from "@/hooks/useOnline";
 
 export type { Difficulty } from "@/constants/speedMode";
 
@@ -59,6 +60,7 @@ export default function SpeedModeLobby() {
   const setDifficulty = (value: Difficulty) => setPreference(DIFFICULTY_PREFERENCE_KEY, value)
   const bestStreaks = toBestStreaks(getPreference(BEST_STREAKS_PREFERENCE_KEY))
   const { startSession } = useGlobalLearningContext()
+  const online = useOnline()
 
   const time = ANSWER_TIME[difficulty]
   const accuracy = progress.allAnswers > 0 ? `${Math.round(progress.correctAnswers / progress.allAnswers * 100)}%` : "–"
@@ -111,10 +113,12 @@ export default function SpeedModeLobby() {
             <Rule icon="flame-outline" text="Go as long as you like and beat your best streak. End the run any time."/>
           </View>
 
-          <ThemedButton style={styles.startButton} onPress={start}>
-            <FontAwesome name="play" size={18} color={colors.background_blue_1}/>
+          <ThemedButton style={[styles.startButton, !online && { opacity: 0.5 }]} onPress={start} disabled={!online}>
+            {online
+              ? <FontAwesome name="play" size={18} color={colors.background_blue_1}/>
+              : <Ionicons name="cloud-offline-outline" size={18} color={colors.background_blue_1}/>}
             <ThemedText colorKey="background_blue_1" style={{ fontWeight: "600" }}>
-              Start · {DIFFICULTY_INFO[difficulty].label}
+              {online ? `Start · ${DIFFICULTY_INFO[difficulty].label}` : "Connect to the internet to start"}
             </ThemedText>
           </ThemedButton>
         </View>

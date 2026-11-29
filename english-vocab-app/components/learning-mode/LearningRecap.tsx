@@ -9,6 +9,8 @@ import {useThemeColors} from "@/hooks/theme/useThemeColor";
 import {FadeIn} from "@/components/learning-mode/ui";
 import {HOME_ROUTE} from "@/constants/routes";
 import SpeakButton from "@/components/SpeakButton";
+import {usePendingAnswers} from "@/components/OfflineBanner";
+import {useOnline} from "@/hooks/useOnline";
 
 type RecapWord = { id: number; word_en: string; word_pl: string }
 
@@ -52,6 +54,8 @@ function WordList({title, icon, color, words, right}: {
 export default function LearningRecap() {
   const colors = useThemeColors();
   const {summary, restart} = useLearningModeContext();
+  const online = useOnline();
+  const pending = usePendingAnswers();
 
   if (!summary) {
     return (
@@ -59,7 +63,9 @@ export default function LearningRecap() {
         <Ionicons name="cloud-offline-outline" size={48} color={colors.text_secondary}/>
         <ThemedText type="subtitle">Session finished</ThemedText>
         <ThemedText colorKey="text_secondary" style={{textAlign: "center"}}>
-          Your answers are saved, but the summary couldn&apos;t be loaded. Your progress will update on the next session.
+          {!online || pending > 0
+            ? "You're offline, so your answers are saved on this phone. They're sent when you're back online, and your progress and reviews update then."
+            : "Your answers are saved, but the summary couldn't be loaded. Your progress will update on the next session."}
         </ThemedText>
         <ThemedButton onPress={() => router.replace(HOME_ROUTE)}>Back to home</ThemedButton>
       </View>

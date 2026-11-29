@@ -3,6 +3,8 @@ import {useAuth} from "@/context/AuthContext";
 import LoadingModal from "@/components/LoadingModal";
 import {useReminders} from "@/hooks/useReminders";
 import CelebrationOverlay from "@/components/celebration/CelebrationOverlay";
+import OfflineBanner from "@/components/OfflineBanner";
+import {useOutboxSync} from "@/hooks/useOutboxSync";
 
 type AppContextType = {
   refreshUserData: () => Promise<void>,
@@ -15,6 +17,10 @@ export default function AppContextProvider({children}: { children: ReactNode }) 
   const [loadingVisible, setLoadingVisible] = useState<boolean>(false)
   const {refreshUserData} = useAuth()
   useReminders()
+  // Saved answers go out when the app starts or the connection is back; then refresh progress.
+  useOutboxSync(() => {
+    refreshUserData().catch(error => console.warn("Could not refresh progress after syncing:", error))
+  })
 
   return (
     <AppContext.Provider value={{
@@ -24,6 +30,7 @@ export default function AppContextProvider({children}: { children: ReactNode }) 
       {children}
       {loadingVisible && <LoadingModal/>}
       <CelebrationOverlay/>
+      <OfflineBanner/>
     </AppContext.Provider>
   )
 }

@@ -4,6 +4,7 @@ import {useUserDataStore} from "@/hooks/store/userDataStore";
 import {GameStage, ProgressData, toQuestion, useGlobalLearningContext, WordType} from "@/context/GlobalLearningContext";
 import {useReportContext} from "@/context/ReportContext";
 import {router} from "expo-router";
+import {useOnline} from "@/hooks/useOnline";
 import {
   ANSWER_TIME,
   BEST_STREAKS_PREFERENCE_KEY,
@@ -34,6 +35,8 @@ type SpeedModeContextData = {
   bestRunStreak: number;
   /** The finished run beat the previous best streak on this difficulty. */
   newBest: boolean;
+  /** The run ended because no more words could be loaded (connection lost). */
+  endedByConnection: boolean;
   /** Ends the endless run: shows the results, or leaves when nothing was answered yet. */
   endRun: () => void;
   showReportModal: () => void;
@@ -64,11 +67,14 @@ export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
     startSession,
     finishSession,
     flushAnswers,
+    fetchNextWords,
     recordAnswer,
     score,
   } = useGlobalLearningContext()
+  const online = useOnline()
   const [sessionComplete, setSessionComplete] = useState(false)
   const [newBest, setNewBest] = useState(false)
+  const [endedByConnection, setEndedByConnection] = useState(false)
   const [runStreak, setRunStreak] = useState(0)
   const [bestRunStreak, setBestRunStreak] = useState(0)
 
@@ -113,6 +119,13 @@ export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
     void finishSession();
   }, [setStage, setProgressData, finishSession, getPreference, setPreference, difficulty, bestRunStreak]);
 
+  // Back online with only a few words left (refills failed meanwhile): load more right away.
+  useEffect(() => {
+    if (online && !sessionComplete && wordsQueue.length > 0 && wordsQueue.length <= 3) void fetchNextWords();
+    // Only when the connection comes back, not on every answer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online]);
+
   const endRun = useCallback(() => {
     if (sessionComplete) return;
     if (score.total === 0) {
@@ -141,6 +154,7 @@ export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
       // The run goes on until the player ends it. The queue refills in the background; it only
       // runs dry if refilling keeps failing, and then the run ends with what was played.
       if (wordsQueue.length <= 1) {
+        setEndedByConnection(true);
         complete();
         return;
       }
@@ -183,6 +197,7 @@ export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
       runStreak,
       bestRunStreak,
       newBest,
+      endedByConnection,
       endRun,
       showReportModal,
       loadError,

@@ -3,13 +3,22 @@ import { useRouter } from "expo-router";
 import { useLazyQuery, useMutation } from "@apollo/client/react";
 import {
   GetUserDataDocument,
+  GetUserDataQuery,
   LoginDocument,
   LoginMutation,
   RegisterDocument
 } from "@/graphql/gql-generated";
 import { useUserStore } from "@/hooks/store/userStore";
 import { useUserDataStore } from "@/hooks/store/userDataStore";
-import { clearSession, refreshSession, setSessionExpiredHandler, storeSession } from "@/utils/authSession";
+import {
+  clearSession,
+  getStoredUser,
+  getStoredUserData,
+  refreshSession,
+  setSessionExpiredHandler,
+  storeSession,
+  storeUserData
+} from "@/utils/authSession";
 import { HOME_ROUTE, LOGIN_ROUTE } from "@/constants/routes";
 import { cancelReminders } from "@/utils/reminders";
 
@@ -67,14 +76,27 @@ export function AuthContextProvider({ children }: { children: ReactNode }) {
       ...data.data.getUserData,
       loaded: true
     })
+    storeUserData(data.data.getUserData)
   }
 
   async function restoreSession() {
     const result = await refreshSession()
 
+    if (result.status === "unavailable") {
+      // Offline or the server is down: the tokens are kept. Open the app with the last known user
+      // and progress; requests refresh the tokens once the connection is back.
+      const storedUser = await getStoredUser()
+      if (storedUser) {
+        setUser(storedUser)
+        const storedData = await getStoredUserData<GetUserDataQuery["getUserData"]>()
+        if (storedData) userDataStore.set({ ...storedData, loaded: true })
+        router.replace(HOME_ROUTE)
+        return
+      }
+    }
+
     if (result.status !== "ok") {
-      // "expired" already removed the stored tokens; "unavailable" keeps them so the next app
-      // start can try again (e.g. the phone was offline or the server was down).
+      // "expired" already removed the stored tokens; without a stored user there is nothing to show.
       router.replace(LOGIN_ROUTE)
       return
     }

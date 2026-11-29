@@ -30,7 +30,7 @@ function Tile({ icon, color, value, label }: { icon: keyof typeof Ionicons.glyph
 /** End of an endless Speed Test run. */
 export default function SpeedResults() {
   const colors = useThemeColors();
-  const { score, bestRunStreak, newBest, difficulty } = useSpeedModeData();
+  const { score, bestRunStreak, newBest, difficulty, endedByConnection } = useSpeedModeData();
   const accuracy = score.total > 0 ? Math.round(score.correct / score.total * 100) : 0;
   const pop = useSharedValue(0.6);
 
@@ -62,6 +62,15 @@ export default function SpeedResults() {
         <Tile icon="flame" color={FLAME} value={bestRunStreak} label="best streak"/>
       </View>
 
+      {endedByConnection && (
+        <View style={[styles.note, { backgroundColor: colors.background_blue_2 }]}>
+          <Ionicons name="cloud-offline-outline" size={20} color={FLAME}/>
+          <ThemedText colorKey="text_secondary" style={{ flex: 1 }}>
+            The connection dropped, so the run ended here. Your answers are saved and sync automatically.
+          </ThemedText>
+        </View>
+      )}
+
       <View style={styles.buttons}>
         <ThemedButton style={styles.button} onPress={() => router.replace("/(app)/modes/speed-mode-lobby")}>
           <Ionicons name="refresh" size={18} color={colors.background_blue_1}/>
@@ -82,5 +91,6 @@ const styles = StyleSheet.create({
   tiles: { flexDirection: "row", gap: 10 },
   tile: { flex: 1, alignItems: "center", gap: 2, paddingVertical: 16, borderRadius: 20 },
   buttons: { gap: 10 },
+  note: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 18 },
   button: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
 });

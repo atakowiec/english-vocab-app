@@ -12,6 +12,7 @@ import {useAppContext} from "@/context/AppContext";
 import {usePreferences} from "@/context/PreferencesContext";
 import {useUserDataStore} from "@/hooks/store/userDataStore";
 import {SESSION_SIZE_PREFERENCE_KEY, SESSION_SIZES, SessionSize, toSessionSize} from "@/context/LearningModeContext";
+import {useOnline} from "@/hooks/useOnline";
 
 function StatTile({icon, color, value, label}: { icon: keyof typeof Ionicons.glyphMap; color: string; value: number; label: string }) {
   const colors = useThemeColors();
@@ -32,6 +33,7 @@ export default function LearningModeLobby() {
   // Read on every render: preferences load asynchronously.
   const size = toSessionSize(getPreference(SESSION_SIZE_PREFERENCE_KEY))
   const progress = useUserDataStore(data => data.learningProgress)
+  const online = useOnline()
   const nothingToLearn = progress.newAvailable === 0 && progress.dueToday === 0 && progress.inReview === 0 && progress.mastered > 0
 
   async function start() {
@@ -95,10 +97,13 @@ export default function LearningModeLobby() {
           </ThemedText>
         </ThemedView>
         <View style={styles.bottomButtons}>
-          <ThemedButton style={[styles.startButton, nothingToLearn && {opacity: 0.6}]} onPress={start}>
-            <FontAwesome name={"play"} size={18} color={colors.background_blue_1}/>
+          <ThemedButton style={[styles.startButton, (nothingToLearn || !online) && {opacity: 0.5}]} onPress={start}
+                        disabled={!online}>
+            {online
+              ? <FontAwesome name={"play"} size={18} color={colors.background_blue_1}/>
+              : <Ionicons name="cloud-offline-outline" size={18} color={colors.background_blue_1}/>}
             <ThemedText colorKey={"background_blue_1"}>
-              {nothingToLearn ? "Practise anyway" : "Start"}
+              {!online ? "Connect to the internet to start" : nothingToLearn ? "Practise anyway" : "Start"}
             </ThemedText>
           </ThemedButton>
         </View>

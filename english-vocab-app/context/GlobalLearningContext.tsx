@@ -1,21 +1,21 @@
 import {createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState} from "react";
 import {AppState} from "react-native";
-import {useLazyQuery, useMutation} from "@apollo/client/react";
+import {useApolloClient, useLazyQuery, useMutation} from "@apollo/client/react";
+import {CombinedGraphQLErrors} from "@apollo/client/errors";
 import {
   EndSessionDocument,
   EndSessionMutation,
   GetWordsDocument,
   GetWordsQuery,
-  GivenAnswerInput,
   LearningMode,
   LearningPhase,
   LearningSubMode,
   MarkWordKnownDocument,
-  SaveAnswersDocument,
   StartSessionDocument
 } from "@/graphql/gql-generated";
 import {normalizeAnswer} from "@/constants/speedMode";
 import {levenshtein} from "@/utils/utils";
+import {enqueueAnswer, enqueueEnd, flushOutbox} from "@/utils/answerOutbox";
 
 export type GameStage = "counting" | "answering" | "show_answer" | "explaination_fade_in" | "swipe_next"
 export type ProgressData = { target: number, duration: number, stopped?: boolean }
@@ -166,9 +166,7 @@ export default function GlobalLearningContextProvider({children}: { children: Re
   const questionKeyRef = useRef(0)
 
   const sessionIdRef = useRef<number | null>(null)
-  /** Answers not saved yet, per session (a retry can still be pending after a new session started). */
-  const pendingRef = useRef(new Map<number, GivenAnswerInput[]>())
-  const inFlightRef = useRef<Promise<void> | null>(null)
+  const client = useApolloClient()
   const recordedQuestionsRef = useRef(new Set<number>())
   const scoreRef = useRef({correct: 0, total: 0})
   const [score, setScore] = useState({correct: 0, total: 0})
@@ -176,32 +174,13 @@ export default function GlobalLearningContextProvider({children}: { children: Re
   const [fetchWordsQuery] = useLazyQuery(GetWordsDocument, {fetchPolicy: "network-only"})
   const [startSessionMutation] = useMutation(StartSessionDocument)
   const [endSessionMutation] = useMutation(EndSessionDocument)
-  const [saveAnswersMutation] = useMutation(SaveAnswersDocument)
   const [markWordKnownMutation] = useMutation(MarkWordKnownDocument)
 
+  // Answers wait in the outbox (saved on the phone) until the server has them, so a lost
+  // connection or a closed app never loses them; useOutboxSync sends them once back online.
   const sendAnswers = useCallback(async () => {
-    if (inFlightRef.current) await inFlightRef.current;
-
-    const batches = [...pendingRef.current.entries()].filter(([, answers]) => answers.length);
-    pendingRef.current = new Map();
-    if (!batches.length) return;
-
-    const request = Promise.all(batches.map(([sessionId, answers]) =>
-      saveAnswersMutation({variables: {sessionId, answers}})
-        .then(result => {
-          if (result.error) throw result.error;
-        })
-        .catch(error => {
-          // Put them back in front; question indexes make the retry safe.
-          pendingRef.current.set(sessionId, [...answers, ...(pendingRef.current.get(sessionId) ?? [])]);
-          console.error("Could not save answers; they will be retried:", error);
-        })
-    )).then(() => undefined).finally(() => {
-      inFlightRef.current = null;
-    });
-    inFlightRef.current = request;
-    await request;
-  }, [saveAnswersMutation]);
+    await flushOutbox(client);
+  }, [client]);
 
   const fetchNextWords = useCallback(async () => {
     if (fetchingRef.current) return;
@@ -245,19 +224,27 @@ export default function GlobalLearningContextProvider({children}: { children: Re
   const finishSession = useCallback(async (): Promise<SessionSummary | null> => {
     const sessionId = sessionIdRef.current;
     sessionIdRef.current = null;
-    await sendAnswers();
+    const flushed = await flushOutbox(client);
     if (sessionId === null) return null;
+
+    // Offline: ending now would evaluate the session without its answers. End it from the outbox
+    // after they have been sent.
+    if (flushed === "offline") {
+      enqueueEnd(sessionId);
+      return null;
+    }
 
     try {
       const result = await endSessionMutation({variables: {sessionId}});
       if (result.error) throw result.error;
       return result.data?.endSession ?? null;
     } catch (error) {
-      // Not critical: the server evaluates it anyway when the next session starts.
-      console.error("Could not end the learning session:", error);
+      console.warn("Could not end the learning session:", error);
+      // Lost the connection just now: try again later. Rejected by the server: nothing to retry.
+      if (!CombinedGraphQLErrors.is(error)) enqueueEnd(sessionId);
       return null;
     }
-  }, [sendAnswers, endSessionMutation]);
+  }, [client, endSessionMutation]);
 
   const markWordKnown = useCallback(async (wordId: number) => {
     const sessionId = sessionIdRef.current;
@@ -274,6 +261,8 @@ export default function GlobalLearningContextProvider({children}: { children: Re
 
   const startSession = useCallback(async (newMode: LearnMode, options: { count?: number } = {}) => {
     if (sessionIdRef.current !== null) void finishSession();
+    // Earlier answers first, so they count before the server evaluates older sessions.
+    await sendAnswers();
 
     modeRef.current = newMode;
     countRef.current = options.count;
@@ -298,7 +287,7 @@ export default function GlobalLearningContextProvider({children}: { children: Re
 
     await fetchNextWords();
     return true;
-  }, [finishSession, startSessionMutation, fetchNextWords]);
+  }, [finishSession, sendAnswers, startSessionMutation, fetchNextWords]);
 
   const recordAnswer = useCallback((question: Question, answer: string, learnMode: LearningSubMode, options: AnswerOptions = {}) => {
     const correct = isAnswerCorrect(question, answer, learnMode, options.revealed);
@@ -306,8 +295,7 @@ export default function GlobalLearningContextProvider({children}: { children: Re
     if (sessionId === null || recordedQuestionsRef.current.has(question.key)) return correct;
     recordedQuestionsRef.current.add(question.key);
 
-    const pending = pendingRef.current.get(sessionId) ?? [];
-    pending.push({
+    enqueueAnswer(sessionId, {
       word_id: question.wordId,
       questionIndex: scoreRef.current.total,
       prompt: question.prompt,
@@ -318,12 +306,11 @@ export default function GlobalLearningContextProvider({children}: { children: Re
       revealed: options.revealed ?? false,
       phase: options.phase ?? null,
     });
-    pendingRef.current.set(sessionId, pending);
 
     scoreRef.current = {total: scoreRef.current.total + 1, correct: scoreRef.current.correct + (correct ? 1 : 0)};
     setScore(scoreRef.current);
 
-    if (pending.length >= SAVE_BATCH_SIZE) void sendAnswers();
+    if (scoreRef.current.total % SAVE_BATCH_SIZE === 0) void sendAnswers();
     return correct;
   }, [sendAnswers]);
 

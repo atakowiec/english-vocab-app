@@ -5,6 +5,9 @@ import { getToken, removeToken, saveToken } from "@/utils/tokenStorage";
 import { API_URL } from "@/constants/api";
 
 export const ACCESS_TOKEN_KEY = "access_token";
+/** The signed-in user and their last progress data, so the app can open without a connection. */
+const USER_KEY = "session-user";
+const USER_DATA_KEY = "user-data-cache";
 
 export type Session = RefreshTokenMutation["refreshToken"];
 export type RefreshResult =
@@ -26,14 +29,37 @@ export function notifySessionExpired() {
   onSessionExpired?.();
 }
 
-export async function storeSession(session: { accessToken: string; refreshToken: string }) {
+export async function storeSession(session: { accessToken: string; refreshToken: string; user?: Session["user"] }) {
   await AsyncStorage.setItem(ACCESS_TOKEN_KEY, session.accessToken);
   await saveToken(session.refreshToken);
+  if (session.user) await AsyncStorage.setItem(USER_KEY, JSON.stringify(session.user));
 }
 
 export async function clearSession() {
-  await AsyncStorage.removeItem(ACCESS_TOKEN_KEY);
+  await AsyncStorage.multiRemove([ACCESS_TOKEN_KEY, USER_KEY, USER_DATA_KEY]);
   await removeToken();
+}
+
+async function readJson<T>(key: string): Promise<T | null> {
+  try {
+    const raw = await AsyncStorage.getItem(key);
+    return raw ? JSON.parse(raw) as T : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The user of the stored session (null before the first sign-in with this version). */
+export function getStoredUser(): Promise<Session["user"] | null> {
+  return readJson(USER_KEY);
+}
+
+export function storeUserData(data: unknown) {
+  AsyncStorage.setItem(USER_DATA_KEY, JSON.stringify(data)).catch(error => console.warn("Could not cache progress:", error));
+}
+
+export function getStoredUserData<T>(): Promise<T | null> {
+  return readJson<T>(USER_DATA_KEY);
 }
 
 export function getAccessToken() {
