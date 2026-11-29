@@ -15,36 +15,20 @@ export default function ModeSelectorScreen() {
         Your vocabulary adventure awaits.
       </ThemedText>
       <View style={styles.modesBox}>
-        <View style={styles.modesRow}>
-          <TouchableOpacity style={[styles.modeCardTouchable]} activeOpacity={.6}
-                            onPress={() => router.push("/(app)/modes/speed-mode-lobby")}>
-            <SectionBox style={[styles.modeCard]}>
-              <View style={styles.modeNameBox}>
-                <MaterialCommunityIcons name="timer" size={25} color="white"/>
-                <ThemedText type={"defaultSemiBold"}>
-                  Speed Test
-                </ThemedText>
-              </View>
-              <ThemedText type={"default"} colorKey={"text_secondary"} style={{ fontSize: 14, flex: 1 }}>
-                Fast recall under pressure.
+        <TouchableOpacity style={[styles.modeCardTouchable]} activeOpacity={.6}
+                          onPress={() => router.push("/(app)/modes/speed-mode-lobby")}>
+          <SectionBox style={[styles.modeCard]}>
+            <View style={styles.modeNameBox}>
+              <MaterialCommunityIcons name="timer" size={25} color="white"/>
+              <ThemedText type={"defaultSemiBold"}>
+                Speed Test
               </ThemedText>
-            </SectionBox>
-          </TouchableOpacity>
-          <TouchableOpacity style={[styles.modeCardTouchable]} activeOpacity={.6}
-                            onPress={() => router.push("/(app)/modes/speed-mode")}>
-            <SectionBox style={[styles.modeCard]}>
-              <View style={styles.modeNameBox}>
-                <MaterialCommunityIcons name="toy-brick" size={25} color="white"/>
-                <ThemedText type={"defaultSemiBold"}>
-                  Word builders
-                </ThemedText>
-              </View>
-              <ThemedText type={"default"} colorKey={"text_secondary"} style={{ fontSize: 14, flex: 1 }}>
-                Build words from letters.
-              </ThemedText>
-            </SectionBox>
-          </TouchableOpacity>
-        </View>
+            </View>
+            <ThemedText type={"default"} colorKey={"text_secondary"} style={{ fontSize: 14, flex: 1 }}>
+              Fast recall under pressure.
+            </ThemedText>
+          </SectionBox>
+        </TouchableOpacity>
         <TouchableOpacity style={[styles.modeCardTouchable]} activeOpacity={.6}
                           onPress={() => router.push("/(app)/modes/learning-mode-lobby")}>
           <SectionBox style={[styles.modeCard]}>
@@ -84,10 +68,6 @@ const styles = StyleSheet.create({
   modeCard: {
     flexDirection: "column",
     alignItems: "flex-start",
-  },
-  modesRow: {
-    gap: 10,
-    flexDirection: "row",
   },
   modeNameBox: {
     flexDirection: "row",
