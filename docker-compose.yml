@@ -1,11 +1,8 @@
-# Passwords come from ./.env (git-ignored, see .env.example). Compose refuses to start without them.
 services:
   mysql:
-    # Pinned to the 8.4 LTS line so a new "latest" release can't change or break the data directory.
     image: mysql:8.4
     restart: unless-stopped
     ports:
-      # Bound to localhost only, so the database is not reachable from other devices on the network.
       - "127.0.0.1:3336:3306"
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env (see .env.example)}
@@ -14,7 +11,6 @@ services:
       MYSQL_DATABASE: english_vocab_app
       TZ: Europe/Warsaw
     volumes:
-      # Named volume: the data survives removing/recreating the container.
       - mysql-data:/var/lib/mysql
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
@@ -30,7 +26,6 @@ services:
       mysql:
         condition: service_healthy
     ports:
-      # phpMyAdmin gives full database access - never expose it beyond this machine.
       - "127.0.0.1:8080:80"
     environment:
       PMA_HOST: mysql
