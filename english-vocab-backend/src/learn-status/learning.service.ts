@@ -24,6 +24,22 @@ export const MAX_ANSWERS_PER_MINUTE = 40;
 export const SESSION_ANSWER_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** Typed answers (Input Mode) are accepted with this many typos, the same tolerance the app uses. */
 export const INPUT_MODE_MAX_TYPOS = 2;
+/**
+ * Word Building answers of at least this many characters may have {@link BUILDING_MODE_MAX_TYPOS}
+ * typos. The tiles are the right letters, so a mistake is a misplaced pair (distance 2); shorter
+ * words must be exact, since one swap there is most of the word.
+ */
+export const BUILDING_MODE_TYPO_MIN_LENGTH = 5;
+export const BUILDING_MODE_MAX_TYPOS = 2;
+
+/** How many typos an answer of this mode may have, the same rule the app uses. */
+export function maxTypos(learnMode: LearningSubMode, target: string): number {
+  if (learnMode === LearningSubMode.INPUT) return INPUT_MODE_MAX_TYPOS;
+  if (learnMode === LearningSubMode.BUILDING && target.length >= BUILDING_MODE_TYPO_MIN_LENGTH) {
+    return BUILDING_MODE_MAX_TYPOS;
+  }
+  return 0;
+}
 const MAX_QUESTION_INDEX = 1000;
 const MAX_TEXT_LENGTH = 255;
 const MAX_DISTRACTORS = 10;
@@ -263,7 +279,7 @@ export class LearningService {
 /**
  * Scores an answer from what the user was shown. The prompt must be the word's English word,
  * Polish word or English definition; the expected answer is the translation (for a definition:
- * the Polish word).
+ * the English word).
  */
 export function scoreAnswer(
   word: Pick<WordEntity, 'word_en' | 'word_pl' | 'definition_en'>,
@@ -279,7 +295,7 @@ export function scoreAnswer(
     expected = word.word_en;
     language = Language.PL;
   } else if (word.definition_en && answer.prompt === word.definition_en) {
-    expected = word.word_pl;
+    expected = word.word_en;
     language = Language.EN;
   } else {
     throw new BadRequestException('Prompt does not match the referenced word');
@@ -287,10 +303,8 @@ export function scoreAnswer(
 
   const given = normalizeAnswer(answer.answer);
   const target = normalizeAnswer(expected);
-  const correct =
-    answer.learnMode === LearningSubMode.INPUT
-      ? given.length > 0 && levenshtein(given, target) <= INPUT_MODE_MAX_TYPOS
-      : given === target;
+  const typos = maxTypos(answer.learnMode, target);
+  const correct = typos > 0 ? given.length > 0 && levenshtein(given, target) <= typos : given === target;
 
   return { correct, language };
 }

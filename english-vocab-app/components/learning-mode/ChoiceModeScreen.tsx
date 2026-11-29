@@ -13,8 +13,8 @@ type Props = {
 }
 
 /**
- * Multiple choice: Test mode `[3]` (word → translation) and Definition mode `[1]`
- * (English definition → Polish word).
+ * Multiple choice: Test mode `[3]` (word → translation, with the definition always shown) and
+ * Definition mode `[1]` (English definition → English word).
  */
 export default function ChoiceModeScreen({task, word}: Props) {
   const {submit, feedback} = useLearningModeContext();
@@ -43,23 +43,17 @@ export default function ChoiceModeScreen({task, word}: Props) {
   const lifebuoys: Lifebuoy[] = [];
   if (isDefinition) {
     lifebuoys.push({
-      key: "english", icon: "language-outline", label: "English word", used: hint !== null,
+      key: "polish", icon: "language-outline", label: "Polish word", used: hint !== null,
       onPress: () => {
-        setHint(`English: ${word.word.word_en}`);
-        setHintsUsed(h => h + 1);
-      },
-    });
-  } else if (word.word.definition_en) {
-    lifebuoys.push({
-      key: "definition", icon: "book-outline", label: "Definition", used: hint !== null,
-      onPress: () => {
-        setHint(word.word.definition_en!);
+        setHint(`Polish: ${word.word.word_pl}`);
         setHintsUsed(h => h + 1);
       },
     });
   }
 
-  const answerLanguage = isDefinition || task.promptLanguage === "en" ? "Polish" : "English";
+  const answerLanguage = task.promptLanguage === "en" ? "Polish" : "English";
+  // Test mode always shows the definition under the word; Definition mode shows the hint (if used).
+  const sub = isDefinition ? hint : word.word.definition_en;
 
   return (
     <View style={styles.container}>
@@ -68,10 +62,10 @@ export default function ChoiceModeScreen({task, word}: Props) {
           label={isDefinition ? "Definition" : task.promptLanguage === "en" ? "English" : "Polish"}
           text={question.prompt}
           large={!isDefinition}
-          sub={hint ? <ThemedText type="small" colorKey="accent_blue" style={{marginTop: 6}}>{hint}</ThemedText> : null}
+          sub={sub ? <ThemedText type="small" colorKey="accent_blue" style={{marginTop: 6}}>{sub}</ThemedText> : null}
         />
         <ThemedText type="small" colorKey="text_secondary" style={styles.instruction}>
-          {isDefinition ? "Which Polish word matches this definition?" : `Pick the ${answerLanguage} translation.`}
+          {isDefinition ? "Which English word matches this definition?" : `Pick the ${answerLanguage} translation.`}
         </ThemedText>
       </View>
       <View style={styles.options}>

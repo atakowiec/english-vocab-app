@@ -48,12 +48,12 @@ export function singleQuestion(task: SingleTask, word: WordType): QuestionSpec {
   const base = {wordId: word.word.id};
   switch (task.kind) {
     case "DEFINITION":
-      // English definition → Polish word.
+      // English definition → English word.
       return {
         ...base,
         prompt: word.word.definition_en ?? "",
-        correctAnswer: word.word.word_pl,
-        options: buildOptions(word.word.word_pl, word.similarPlWords),
+        correctAnswer: word.word.word_en,
+        options: buildOptions(word.word.word_en, word.similarEnWords),
       };
     case "INPUT":
       // Polish word → type the English word. Options are only used by the ABCD lifebuoy.

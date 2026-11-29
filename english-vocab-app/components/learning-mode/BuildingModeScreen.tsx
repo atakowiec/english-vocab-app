@@ -126,7 +126,8 @@ export default function BuildingModeScreen({task, word}: Props) {
           );
         })}
       </View>
-      {answered && !correct && (
+      {/* Also after an answer accepted with a small mistake, so the right spelling sticks. */}
+      {answered && (!correct || build(placed).toLocaleLowerCase() !== target.toLocaleLowerCase()) && (
         <ThemedText type="small" colorKey="text_secondary" style={styles.instruction}>
           Correct spelling: <ThemedText type="small" colorKey="green">{target}</ThemedText>
         </ThemedText>

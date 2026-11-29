@@ -52,13 +52,27 @@ export type AnswerOptions = {
 
 /** Typed answers (Input mode) allow this many typos, the same as the server. */
 export const INPUT_MAX_TYPOS = 2
+/**
+ * Word building answers of at least this many characters allow {@link BUILDING_MAX_TYPOS} typos,
+ * the same as the server. The tiles are the right letters, so a mistake is a misplaced pair
+ * (distance 2); shorter words must be exact, since one swap there is most of the word.
+ */
+export const BUILDING_TYPO_MIN_LENGTH = 5
+export const BUILDING_MAX_TYPOS = 2
+
+function maxTypos(learnMode: LearningSubMode, target: string): number {
+  if (learnMode === "INPUT") return INPUT_MAX_TYPOS
+  if (learnMode === "BUILDING" && target.length >= BUILDING_TYPO_MIN_LENGTH) return BUILDING_MAX_TYPOS
+  return 0
+}
 
 /** Client-side guess of what the server will decide, for instant feedback. */
 export function isAnswerCorrect(question: Pick<Question, "correctAnswer">, answer: string, learnMode: LearningSubMode, revealed = false): boolean {
   if (revealed) return false
   const given = normalizeAnswer(answer)
   const target = normalizeAnswer(question.correctAnswer)
-  if (learnMode === "INPUT") return given.length > 0 && levenshtein(given, target) <= INPUT_MAX_TYPOS
+  const typos = maxTypos(learnMode, target)
+  if (typos > 0) return given.length > 0 && levenshtein(given, target) <= typos
   return given === target
 }
 

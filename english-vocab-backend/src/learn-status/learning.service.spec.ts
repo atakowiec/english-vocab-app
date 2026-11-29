@@ -200,7 +200,7 @@ describe('LearningService', () => {
         answer({
           learnMode: LearningSubMode.DEFINITION,
           prompt: 'a small furry animal',
-          answer: 'kot',
+          answer: 'cat',
           phase: LearningPhase.INTRO,
         }),
       ]);
@@ -285,12 +285,25 @@ describe('LearningService', () => {
       expect(scoreAnswer(word, answer({ prompt: 'kot', answer: 'cap' })).correct).toBe(false);
     });
 
-    it('expects the Polish word for a definition prompt', () => {
-      expect(scoreAnswer(word, answer({ prompt: word.definition_en, answer: 'kot' }))).toEqual({
+    it('expects the English word for a definition prompt', () => {
+      expect(scoreAnswer(word, answer({ prompt: word.definition_en, answer: 'cat' }))).toEqual({
         correct: true,
         language: 'en',
       });
-      expect(scoreAnswer(word, answer({ prompt: word.definition_en, answer: 'cat' })).correct).toBe(false);
+      expect(scoreAnswer(word, answer({ prompt: word.definition_en, answer: 'kot' })).correct).toBe(false);
+    });
+
+    it('tolerates one misplaced pair in Word Building for longer words only', () => {
+      const long = { word_en: 'garden', word_pl: 'ogród', definition_en: undefined };
+      const building = (prompt: string, given: string) =>
+        scoreAnswer(long, answer({ prompt, answer: given, learnMode: LearningSubMode.BUILDING })).correct;
+      expect(building('ogród', 'gadren')).toBe(true);
+      expect(building('ogród', 'gdaner')).toBe(false);
+      expect(building('garden', 'ogórd')).toBe(true);
+      expect(
+        scoreAnswer(word, answer({ prompt: 'kot', answer: 'cta', learnMode: LearningSubMode.BUILDING })).correct,
+      ).toBe(false);
+      expect(building('ogród', '')).toBe(false);
     });
 
     it('tolerates small typos only in Input Mode', () => {
