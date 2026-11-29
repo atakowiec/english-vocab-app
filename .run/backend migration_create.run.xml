@@ -1,0 +1,12 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="backend: migration:create" type="js.build_tools.npm" folderName="Backend">
+    <package-json value="$PROJECT_DIR$/english-vocab-backend/package.json" />
+    <command value="run" />
+    <scripts>
+      <script value="migration:create" />
+    </scripts>
+    <node-interpreter value="project" />
+    <envs />
+    <method v="2" />
+  </configuration>
+</component>
