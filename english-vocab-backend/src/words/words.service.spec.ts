@@ -5,6 +5,7 @@ import { BadRequestException, HttpException, Logger } from '@nestjs/common';
 import WordEntity from './dto/word.entity';
 import { MAX_REPORTS_PER_USER_PER_DAY, REPORTS_NEEDED_TO_BAN, WORD_POOL_TTL_MS, WordsService } from './words.service';
 import { WordReport } from './dto/word-report.entity';
+import { wordContentKey } from './word-content-key';
 
 describe('WordsService', () => {
   let service: WordsService;
@@ -44,8 +45,8 @@ describe('WordsService', () => {
     expect(service).toBeDefined();
   });
 
-  it('save() should delegate to repository.save', async () => {
-    const word: Omit<WordEntity, 'id'> = {
+  describe('save', () => {
+    const word = {
       word_en: 'test',
       word_pl: 'test-pl',
       base_word_en: 'test',
@@ -56,12 +57,47 @@ describe('WordsService', () => {
       other_forms: [],
       learnEntries: [],
     };
+    const key = wordContentKey(word);
 
-    const saved: WordEntity = { id: 1, ...word, learnStatuses: undefined } as any;
-    repository.save.mockResolvedValue(saved);
+    it('stores a new word with its content key', async () => {
+      const saved = { id: 1, ...word, contentKey: key } as unknown as WordEntity;
+      repository.findOne.mockResolvedValue(null);
+      repository.save.mockResolvedValue(saved);
 
-    await expect(service.save(word)).resolves.toBe(saved);
-    expect(repository.save).toHaveBeenCalledWith(word);
+      await expect(service.save(word)).resolves.toBe(saved);
+      expect(repository.findOne).toHaveBeenCalledWith({ where: { contentKey: key } });
+      expect(repository.save).toHaveBeenCalledWith({ ...word, contentKey: key });
+    });
+
+    it('returns the existing row instead of storing a duplicate', async () => {
+      const existing = { id: 7, ...word, contentKey: key } as unknown as WordEntity;
+      repository.findOne.mockResolvedValue(existing);
+
+      await expect(service.save(word)).resolves.toBe(existing);
+      expect(repository.save).not.toHaveBeenCalled();
+    });
+
+    it('updates an existing word by id and recomputes its key', async () => {
+      const changed = { ...word, id: 3, definition_en: 'new definition' };
+      repository.save.mockResolvedValue(changed as unknown as WordEntity);
+
+      await service.save(changed);
+
+      expect(repository.findOne).not.toHaveBeenCalled();
+      expect(repository.save).toHaveBeenCalledWith({ ...changed, contentKey: wordContentKey(changed) });
+    });
+  });
+
+  it('wordContentKey is a SHA-1 hex string that changes with the content and treats null like undefined', () => {
+    expect(wordContentKey(word())).toMatch(/^[0-9a-f]{40}$/);
+    expect(wordContentKey(word())).not.toBe(wordContentKey({ ...word(), definition_en: 'other' }));
+    expect(wordContentKey({ ...word(), type: null, definition_en: null })).toBe(
+      wordContentKey({ ...word(), type: undefined, definition_en: undefined }),
+    );
+
+    function word() {
+      return { word_en: 'cat', word_pl: 'kot', type: 'noun', definition_en: 'an animal' };
+    }
   });
 
   function mockQb() {

@@ -45,6 +45,10 @@ export default class WordEntity {
   @Field({ nullable: true })
   banned?: boolean;
 
+  /** SHA-1 of word_en, word_pl, type and definition (see wordContentKey); unique, used by seeding. */
+  @Column({ type: 'char', length: 40, unique: true })
+  contentKey: string;
+
   @OneToMany(() => LearnEntry, (status) => status.word)
   learnEntries: LearnEntry[];
 }

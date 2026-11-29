@@ -7,6 +7,7 @@ import { User } from '../user/user.entity';
 import { WordReport } from './dto/word-report.entity';
 import LearnEntry from '../learn-status/entity/learn-entry.entity';
 import { PoolWord, WordPool } from './word-pool';
+import { wordContentKey } from './word-content-key';
 
 export { normalizeAnswer } from './word-pool';
 
@@ -35,8 +36,18 @@ export class WordsService {
     // empty
   }
 
-  async save(word: Omit<WordEntity, 'id'>) {
-    const saved = await this.repository.save(word);
+  /**
+   * Saves a word, filling in its content key. A new word whose content already exists is not
+   * stored twice; the existing row is returned instead.
+   */
+  async save(word: Omit<WordEntity, 'id' | 'contentKey'> & { id?: number }): Promise<WordEntity> {
+    const contentKey = wordContentKey(word);
+    if (word.id === undefined) {
+      const existing = await this.repository.findOne({ where: { contentKey } });
+      if (existing) return existing;
+    }
+
+    const saved = await this.repository.save({ ...word, contentKey });
     this.invalidateWordPool();
     return saved;
   }

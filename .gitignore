@@ -2,3 +2,5 @@
 .env
 # Local database backups (see the docker-compose migration notes)
 /backup.sql
+# Raw database dumps contain users and password hashes; only seeds/words.json.gz is committed
+/*.sql
