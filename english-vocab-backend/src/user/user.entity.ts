@@ -1,4 +1,4 @@
-import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, OneToMany, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 import { Field, Int, ObjectType } from '@nestjs/graphql';
 import LearningSession from '../learn-status/entity/learning-session.entity';
 import LearnEntry from '../learn-status/entity/learn-entry.entity';
@@ -48,4 +48,10 @@ export class User {
   /** Wrong codes entered for the pending reset; the code stops working after a few. */
   @Column({ default: 0 })
   passwordResetAttempts: number;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }

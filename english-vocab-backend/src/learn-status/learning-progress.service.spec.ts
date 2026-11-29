@@ -322,7 +322,11 @@ describe('LearningProgressService', () => {
       expect(summary.struggledWordIds).toEqual([3]);
       expect(summary.scheduled.map((s) => s.wordId)).toEqual([1, 2, 3]);
       expect(summary).toMatchObject({ allAnswers: 9, correctAnswers: 8, expGained: 8 });
-      expect(txManager.update).toHaveBeenLastCalledWith(LearningSession, { id: 7 }, { summary, active: false });
+      expect(txManager.update).toHaveBeenLastCalledWith(
+        LearningSession,
+        { id: 7 },
+        { summary, active: false, endedAt: expect.any(Date) },
+      );
     });
 
     it('returns the stored summary for an already evaluated session', async () => {

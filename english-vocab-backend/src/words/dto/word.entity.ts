@@ -1,4 +1,4 @@
-import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, OneToMany, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 import { Field, Int, ObjectType } from '@nestjs/graphql';
 import LearnEntry from '../../learn-status/entity/learn-entry.entity';
 
@@ -51,4 +51,10 @@ export default class WordEntity {
 
   @OneToMany(() => LearnEntry, (status) => status.word)
   learnEntries: LearnEntry[];
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }

@@ -1,4 +1,13 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 import { User } from '../../user/user.entity';
 import WordEntity from '../../words/dto/word.entity';
 import type { ModeStats } from '../learning-progress.types';
@@ -42,4 +51,11 @@ export default class WordProgress {
   /** Failed reviews. */
   @Column({ type: 'int', default: 0 })
   lapses: number;
+
+  /** When the user first met the word. */
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }

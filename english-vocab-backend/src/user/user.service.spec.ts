@@ -47,6 +47,8 @@ describe('UserService', () => {
       passwordResetHash: null,
       passwordResetExpiresAt: null,
       passwordResetAttempts: 0,
+      createdAt: new Date(),
+      updatedAt: new Date(),
     } as User;
     (repository.findOne as jest.Mock).mockResolvedValue(user);
 

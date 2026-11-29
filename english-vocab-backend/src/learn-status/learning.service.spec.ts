@@ -329,7 +329,10 @@ describe('LearningService', () => {
 
       const created = await service.startSession(user, LearningMode.LEARNING);
 
-      expect(sessionRepo.update).toHaveBeenCalledWith({ user: { id: 42 }, active: true }, { active: false });
+      expect(sessionRepo.update).toHaveBeenCalledWith(
+        { user: { id: 42 }, active: true },
+        { active: false, endedAt: expect.any(Date) },
+      );
       expect(sessionRepo.save).toHaveBeenCalledWith(
         expect.objectContaining({ user: { id: 42 }, mode: LearningMode.LEARNING, active: true }),
       );
@@ -367,7 +370,7 @@ describe('LearningService', () => {
 
       const result = await service.endSession(user, 7);
 
-      expect(sessionRepo.update).toHaveBeenCalledWith({ id: 7 }, { active: false });
+      expect(sessionRepo.update).toHaveBeenCalledWith({ id: 7 }, { active: false, endedAt: expect.any(Date) });
       expect(progressService.evaluateSession).not.toHaveBeenCalled();
       expect(result).toMatchObject({ learned: [], allAnswers: 2, correctAnswers: 1, expGained: 1 });
     });

@@ -40,7 +40,9 @@ export class WordsService {
    * Saves a word, filling in its content key. A new word whose content already exists is not
    * stored twice; the existing row is returned instead.
    */
-  async save(word: Omit<WordEntity, 'id' | 'contentKey'> & { id?: number }): Promise<WordEntity> {
+  async save(
+    word: Omit<WordEntity, 'id' | 'contentKey' | 'createdAt' | 'updatedAt'> & { id?: number },
+  ): Promise<WordEntity> {
     const contentKey = wordContentKey(word);
     if (word.id === undefined) {
       const existing = await this.repository.findOne({ where: { contentKey } });

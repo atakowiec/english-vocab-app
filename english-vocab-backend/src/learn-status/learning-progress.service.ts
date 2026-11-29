@@ -169,7 +169,11 @@ export class LearningProgressService {
       }
 
       const result = await this.applySession(manager, session, completed, rng);
-      await manager.update(LearningSession, { id: sessionId }, { summary: result, active: false });
+      await manager.update(
+        LearningSession,
+        { id: sessionId },
+        { summary: result, active: false, endedAt: session.endedAt ?? new Date() },
+      );
       return result;
     });
 

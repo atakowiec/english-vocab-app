@@ -205,7 +205,10 @@ export class LearningService {
   async startSession(user: User, mode: LearningMode): Promise<LearningSession> {
     if (!Object.values(LearningMode).includes(mode)) throw new BadRequestException('Unknown learning mode');
 
-    await this.sessionRepository.update({ user: { id: user.id }, active: true }, { active: false });
+    await this.sessionRepository.update(
+      { user: { id: user.id }, active: true },
+      { active: false, endedAt: new Date() },
+    );
     // Learning sessions that were left without ending (app closed) still move word progress.
     await this.progressService.evaluateAbandonedSessions(user);
 
@@ -232,7 +235,7 @@ export class LearningService {
       return await this.progressService.toSummaryDto(summary);
     }
 
-    await this.sessionRepository.update({ id: session.id }, { active: false });
+    await this.sessionRepository.update({ id: session.id }, { active: false, endedAt: session.endedAt ?? new Date() });
     const entries = await this.learnEntryRepository.find({
       where: { session: { id: session.id } },
       select: { id: true, correct: true, hintsUsed: true, revealed: true },

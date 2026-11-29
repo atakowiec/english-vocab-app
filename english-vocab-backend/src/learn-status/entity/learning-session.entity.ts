@@ -26,6 +26,10 @@ export default class LearningSession {
   @Column()
   active: boolean;
 
+  /** When the session stopped taking part (ended, evaluated, or replaced by a newer one). */
+  @Column({ type: 'datetime', nullable: true })
+  endedAt: Date | null;
+
   /** Word progress was updated from this session's answers (runs once). */
   @Column({ default: false })
   evaluated: boolean;
