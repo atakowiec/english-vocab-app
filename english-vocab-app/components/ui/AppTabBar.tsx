@@ -1,60 +1,80 @@
-import { useEffect, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { useMemo, useState } from "react";
+import { Animated, type LayoutRectangle, StyleSheet, View } from "react-native";
 import TabBarItem from "@/components/ui/TabBarItem";
 import { useThemeColors } from "@/hooks/theme/useThemeColor";
 import type { MaterialTopTabBarProps } from "expo-router/js-top-tabs";
 
 /**
- * About how long the pager needs to slide to a tab. A new page requested while it's still sliding
- * gets overridden when the old slide ends (it reports the old page as selected), so taps in that
- * window are queued and applied afterwards.
+ * Bottom bar for the swipeable top-tabs pager.
+ *
+ * - Taps go through the pager's own `jumpTo`, which always slides the pager to the tab and updates
+ *   navigation in the same step, also when tapped again in the middle of a slide.
+ * - The highlight is driven by the pager's `position` (fractional while sliding or swiping), so it
+ *   moves together with the page and always ends on the page that is shown.
  */
-const PAGE_TRANSITION_MS = 400;
-
-export default function AppTabBar({ state, navigateToTab }: MaterialTopTabBarProps) {
+export default function AppTabBar({ state, position, jumpTo }: MaterialTopTabBarProps) {
   const colors = useThemeColors();
-  // The tab tapped during a transition, shown as selected right away and opened once it ends.
-  const [pendingKey, setPendingKey] = useState<string | null>(null);
-  const pendingRef = useRef<string | null>(null);
-  // Set while the pager slides; when it clears, the pending tab (if any) is opened.
-  const busyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latestRef = useRef({ state, navigateToTab });
-  useEffect(() => {
-    latestRef.current = { state, navigateToTab };
-  }, [state, navigateToTab]);
-  useEffect(() => () => {
-    if (busyTimerRef.current) clearTimeout(busyTimerRef.current);
-  }, []);
+  const count = state.routes.length;
+  const [layouts, setLayouts] = useState<(LayoutRectangle | undefined)[]>([]);
 
-  function open(key: string) {
-    const { state, navigateToTab } = latestRef.current;
-    if (state.routes[state.index].key === key) return;
-    navigateToTab(key);
-    busyTimerRef.current = setTimeout(() => {
-      busyTimerRef.current = null;
-      const target = pendingRef.current;
-      pendingRef.current = null;
-      setPendingKey(null);
-      if (target) open(target);
-    }, PAGE_TRANSITION_MS);
+  // 0–1 per tab: how much it is the visible page.
+  const activeAmounts = useMemo(
+    () => state.routes.map((_, index) => position.interpolate({
+      inputRange: [index - 1, index, index + 1],
+      outputRange: [0, 1, 0],
+      extrapolate: "clamp",
+    })),
+    [position, state.routes],
+  );
+
+  const measured = useMemo(
+    () => (layouts.length === count && layouts.every(Boolean) ? layouts as LayoutRectangle[] : null),
+    [layouts, count],
+  );
+  const highlightX = useMemo(() => {
+    if (!measured) return null;
+    // interpolate needs at least two points; a single tab just stays put.
+    const inputRange = count > 1 ? measured.map((_, index) => index) : [0, 1];
+    const outputRange = count > 1 ? measured.map((layout) => layout.x) : [measured[0].x, measured[0].x];
+    return position.interpolate({ inputRange, outputRange, extrapolate: "clamp" });
+  }, [measured, count, position]);
+
+  function onItemLayout(index: number, layout: LayoutRectangle) {
+    setLayouts((previous) => {
+      const old = previous[index];
+      if (old && old.x === layout.x && old.y === layout.y && old.width === layout.width && old.height === layout.height) {
+        return previous;
+      }
+      const next = [...previous];
+      next[index] = layout;
+      return next;
+    });
   }
-
-  function onTabPress(key: string) {
-    if (!busyTimerRef.current) {
-      open(key);
-      return;
-    }
-    pendingRef.current = key;
-    setPendingKey(key);
-  }
-
-  const selectedKey = pendingKey ?? state.routes[state.index].key;
 
   return (
     <View style={[styles.tabBar, { backgroundColor: colors.background_blue_2 }]}>
+      {measured && highlightX && (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.highlight, {
+            backgroundColor: colors.accent_blue,
+            top: measured[0].y,
+            width: measured[0].width,
+            height: measured[0].height,
+            transform: [{ translateX: highlightX }],
+          }]}
+        />
+      )}
       {state.routes.map((route, index) => (
-        <TabBarItem name={route.name} focused={route.key === selectedKey} index={index}
-                    onPress={() => onTabPress(route.key)} key={route.key}/>
+        <TabBarItem
+          key={route.key}
+          name={route.name}
+          index={index}
+          focused={state.index === index}
+          activeAmount={activeAmounts[index]}
+          onPress={() => jumpTo(route.key)}
+          onLayout={(event) => onItemLayout(index, event.nativeEvent.layout)}
+        />
       ))}
     </View>
   )
@@ -74,5 +94,10 @@ const styles = StyleSheet.create({
     gap: 10,
     zIndex: 100,
     alignItems: "center",
+  },
+  highlight: {
+    position: "absolute",
+    left: 0,
+    borderRadius: 15,
   },
 })
