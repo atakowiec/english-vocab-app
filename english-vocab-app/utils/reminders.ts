@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { AndroidImportance } from "expo-notifications";
 
@@ -9,6 +10,51 @@ export const MAX_REMINDERS = 6;
 
 /** Reminders only work in the iOS and Android apps. */
 export const REMINDERS_SUPPORTED = Platform.OS === "ios" || Platform.OS === "android";
+
+/**
+ * Expo Go on Android: local notifications work, but creating a notification channel crashes in
+ * its native code (NullPointerException in setNotificationChannelAsync). There the reminders use
+ * the default channel instead of their own.
+ */
+const SKIP_CUSTOM_CHANNEL = Platform.OS === "android"
+  && Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+
+export type ReminderHealth = "ok" | "unavailable"
+
+let health: ReminderHealth = "ok";
+const healthListeners = new Set<(health: ReminderHealth) => void>();
+
+/** Whether the last attempt to plan reminders worked (shown in Settings when it did not). */
+export function getReminderHealth(): ReminderHealth {
+  return health;
+}
+
+export function subscribeReminderHealth(listener: (health: ReminderHealth) => void): () => void {
+  healthListeners.add(listener);
+  return () => healthListeners.delete(listener);
+}
+
+function setHealth(next: ReminderHealth) {
+  if (next === health) return;
+  health = next;
+  healthListeners.forEach(listener => listener(next));
+}
+
+/** The channel reminders are posted to, or undefined for the default one (iOS, Expo Go, failures). */
+async function prepareChannel(): Promise<string | undefined> {
+  if (Platform.OS !== "android" || SKIP_CUSTOM_CHANNEL) return undefined;
+  try {
+    await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
+      name: "Daily reminders",
+      importance: AndroidImportance.DEFAULT,
+      lightColor: "#5B8CFF",
+    });
+    return CHANNEL_ID;
+  } catch (error) {
+    console.warn("Could not create the reminders notification channel; using the default one:", error);
+    return undefined;
+  }
+}
 
 const CHANNEL_ID = "reminders";
 const ID_PREFIX = "reminder-";
@@ -124,7 +170,14 @@ let queue: Promise<void> = Promise.resolve();
  */
 export function planReminders(enabled: boolean, times: string[], context: ReminderContext): Promise<void> {
   // Calls can overlap (data refresh while a time is edited); run them one after another.
-  queue = queue.then(() => schedule(enabled, times, context)).catch(error => console.error("Could not plan reminders:", error));
+  queue = queue
+    .then(() => schedule(enabled, times, context))
+    .then(() => setHealth("ok"))
+    .catch(error => {
+      // Never let reminders break the app; Settings shows that they could not be set up.
+      console.warn("Could not plan reminders:", error);
+      setHealth("unavailable");
+    });
   return queue;
 }
 
@@ -140,13 +193,7 @@ async function schedule(enabled: boolean, times: string[], context: ReminderCont
   if (!enabled || parsed.length === 0) return;
   if (!(await Notifications.getPermissionsAsync()).granted) return;
 
-  if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-      name: "Daily reminders",
-      importance: AndroidImportance.DEFAULT,
-      lightColor: "#5B8CFF",
-    });
-  }
+  const channelId = await prepareChannel();
 
   const now = new Date();
   const goalReached = context.learnedToday >= context.dailyGoal;
@@ -168,7 +215,7 @@ async function schedule(enabled: boolean, times: string[], context: ReminderCont
       requests.push(Notifications.scheduleNotificationAsync({
         identifier: `${ID_PREFIX}${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}-${formatTime(time)}`,
         content: { ...message, data: { url: REMINDER_URL }, sound: "default" },
-        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, channelId: CHANNEL_ID },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, ...(channelId ? { channelId } : {}) },
       }));
     });
   }

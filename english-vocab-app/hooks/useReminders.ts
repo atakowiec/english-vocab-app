@@ -55,11 +55,19 @@ export function useReminders() {
     }
 
     // The app was started by tapping a reminder.
-    Notifications.getLastNotificationResponseAsync().then(response => {
-      open(response);
-      if (response) void Notifications.clearLastNotificationResponseAsync();
-    });
-    const subscription = Notifications.addNotificationResponseReceivedListener(open);
-    return () => subscription.remove();
+    Notifications.getLastNotificationResponseAsync()
+      .then(response => {
+        open(response);
+        if (response) return Notifications.clearLastNotificationResponseAsync();
+      })
+      .catch(error => console.warn("Could not read the tapped reminder:", error));
+
+    let subscription: { remove: () => void } | null = null;
+    try {
+      subscription = Notifications.addNotificationResponseReceivedListener(open);
+    } catch (error) {
+      console.warn("Could not listen for reminder taps:", error);
+    }
+    return () => subscription?.remove();
   }, [router]);
 }

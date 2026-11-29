@@ -11,12 +11,14 @@ import {
   DEFAULT_REMINDER_TIME,
   ensureNotificationPermission,
   formatTime,
+  getReminderHealth,
   MAX_REMINDERS,
   parseTime,
   REMINDER_TIMES_PREFERENCE_KEY,
   REMINDERS_ENABLED_PREFERENCE_KEY,
   REMINDERS_SUPPORTED,
   ReminderTime,
+  subscribeReminderHealth,
   toReminderTimes
 } from "@/utils/reminders";
 
@@ -36,11 +38,16 @@ export default function RemindersSection() {
   const times = toReminderTimes(getPreference(REMINDER_TIMES_PREFERENCE_KEY));
   const [editing, setEditing] = useState<Editing | null>(null);
   const [blocked, setBlocked] = useState(false);
+  const [health, setHealth] = useState(getReminderHealth);
+
+  useEffect(() => subscribeReminderHealth(setHealth), []);
 
   // Notifications can be turned off in the system settings at any time; check when coming back.
   const checkPermission = useCallback(() => {
     if (!REMINDERS_SUPPORTED) return;
-    Notifications.getPermissionsAsync().then(status => setBlocked(!status.granted));
+    Notifications.getPermissionsAsync()
+      .then(status => setBlocked(!status.granted))
+      .catch(error => console.warn("Could not read the notification permission:", error));
   }, []);
 
   useEffect(() => {
@@ -63,7 +70,12 @@ export default function RemindersSection() {
       return;
     }
 
-    const granted = await ensureNotificationPermission();
+    let granted = false;
+    try {
+      granted = await ensureNotificationPermission();
+    } catch (error) {
+      console.warn("Could not ask for notification permission:", error);
+    }
     setBlocked(!granted);
     if (!granted) {
       Alert.alert("Notifications are off", "Allow notifications for this app in the system settings to get reminders.", [
@@ -97,6 +109,10 @@ export default function RemindersSection() {
         {enabled && blocked && (
           <SettingsRow icon="warning-outline" iconColor={colors.red} label="Notifications are blocked"
                        description="Tap to allow them in the system settings" onPress={() => void Linking.openSettings()}/>
+        )}
+        {enabled && !blocked && health === "unavailable" && (
+          <SettingsRow icon="warning-outline" iconColor={colors.red} label="Reminders couldn't be set up"
+                       description="This device or app build doesn't support them right now."/>
         )}
         {enabled && times.map(time => (
           <SettingsRow key={time} icon="alarm-outline" label={time} description="Every day"
