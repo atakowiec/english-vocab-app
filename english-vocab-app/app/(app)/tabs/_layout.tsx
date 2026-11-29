@@ -9,6 +9,7 @@ export default function TabLayout() {
     }}>
       <TopTabs.Screen name="index" options={{ title: "Home" }}/>
       <TopTabs.Screen name="mode-selector" options={{ title: "Mode" }}/>
+      <TopTabs.Screen name="words" options={{ title: "Words" }}/>
       <TopTabs.Screen name="profile" options={{ title: "Profile" }}/>
     </TopTabs>
   );

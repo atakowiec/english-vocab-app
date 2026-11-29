@@ -1,0 +1,26 @@
+query MyWords($filter: WordListFilter!, $search: String, $offset: Int!, $limit: Int!) {
+    myWords(filter: $filter, search: $search, offset: $offset, limit: $limit) {
+        total
+        counts {
+            all
+            learning
+            review
+            mastered
+        }
+        items {
+            stage
+            nextReviewAt
+            lastSeenAt
+            correct
+            wrong
+            word {
+                id
+                word_en
+                word_pl
+                type
+                definition_en
+                examples
+            }
+        }
+    }
+}

@@ -83,6 +83,28 @@ type SessionSummaryDto {
   expGained: Int!
 }
 
+type MyWordDto {
+  word: WordEntity!
+  stage: Int!
+  nextReviewAt: DateTime
+  lastSeenAt: DateTime
+  correct: Int!
+  wrong: Int!
+}
+
+type WordListCountsDto {
+  all: Int!
+  learning: Int!
+  review: Int!
+  mastered: Int!
+}
+
+type MyWordsDto {
+  items: [MyWordDto!]!
+  total: Int!
+  counts: WordListCountsDto!
+}
+
 type ModeProgressDto {
   streak: Int!
   correctAnswers: Int!
@@ -124,12 +146,20 @@ type Query {
   hello: String!
   wordOfTheDay: WordEntity!
   getWords(mode: LearningMode!, count: Int! = 20): [GameWord!]!
+  myWords(filter: WordListFilter! = ALL, search: String, offset: Int! = 0, limit: Int! = 30): MyWordsDto!
   getUserData: UserDataDto!
 }
 
 enum LearningMode {
   SPEED_TEST
   LEARNING
+}
+
+enum WordListFilter {
+  ALL
+  LEARNING
+  REVIEW
+  MASTERED
 }
 
 type Mutation {

@@ -21,6 +21,8 @@ function icon(name: string, color: string): ReactNode {
       return <Entypo name="home" size={24} color={color}/>;
     case "mode-selector":
       return <FontAwesome name="play" size={24} color={color}/>;
+    case "words":
+      return <FontAwesome name="book" size={24} color={color}/>;
     case "profile":
       return <FontAwesome name="user" size={24} color={color}/>;
     default:

@@ -7,10 +7,12 @@ import LearningSession from './entity/learning-session.entity';
 import { WordsModule } from '../words/words.module';
 import WordProgress from './entity/word-progress.entity';
 import { LearningProgressService } from './learning-progress.service';
+import { DictionaryService } from './dictionary.service';
+import { DictionaryResolver } from './dictionary.resolver';
 
 @Module({
   imports: [TypeOrmModule.forFeature([LearnEntry, LearningSession, WordProgress]), WordsModule],
-  providers: [LearningService, LearningProgressService, LearningResolver],
+  providers: [LearningService, LearningProgressService, LearningResolver, DictionaryService, DictionaryResolver],
   exports: [LearningService, LearningProgressService],
 })
 export class LearningModule {}
