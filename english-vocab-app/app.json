@@ -1,22 +1,22 @@
 {
   "expo": {
-    "name": "english-vocab-app",
+    "name": "English Vocab",
     "slug": "english-vocab-app",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "englishvocabapp",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.atakowiec.englishvocab"
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/icon.png",
         "backgroundColor": "#031525"
       },
-      "edgeToEdgeEnabled": true
+      "package": "com.atakowiec.englishvocab"
     },
     "web": {
       "bundler": "metro",
