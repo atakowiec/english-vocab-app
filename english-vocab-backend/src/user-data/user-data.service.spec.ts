@@ -190,6 +190,19 @@ describe('UserDataService', () => {
   const now = new Date('2026-06-30T22:30:00Z'); // 1 Jul, 00:30 in Warsaw
   const day = (offset: number) => addDays(localDay(now, 'Europe/Warsaw'), -offset);
 
+  it('getActivityCalendar returns the days in range and the longest streak ever', async () => {
+    activityRepo.find.mockResolvedValueOnce(
+      [10, 9, 8, 2, 1].map((offset) => ({ day: day(offset), answers: offset, correctAnswers: 1 })),
+    );
+
+    const calendar = await service.getActivityCalendar({ id: 11 } as any, 7, now);
+
+    expect(calendar.days.map((item) => item.day)).toEqual([day(2), day(1)]);
+    expect(calendar.days[0]).toEqual({ day: day(2), answers: 2, correctAnswers: 1 });
+    expect(calendar.activeDays).toBe(2);
+    expect(calendar.longestStreak).toBe(3);
+  });
+
   it('getStreakInfo counts consecutive local days from the daily activity rows', async () => {
     const days = (...offsets: number[]) => offsets.map((offset) => ({ day: day(offset) }));
 

@@ -142,12 +142,25 @@ type UserDataDto {
   learningProgress: LearningProgressDto!
 }
 
+type ActivityDayDto {
+  day: String!
+  answers: Int!
+  correctAnswers: Int!
+}
+
+type ActivityCalendarDto {
+  days: [ActivityDayDto!]!
+  activeDays: Int!
+  longestStreak: Int!
+}
+
 type Query {
   hello: String!
   wordOfTheDay: WordEntity!
   getWords(mode: LearningMode!, count: Int! = 20): [GameWord!]!
   myWords(filter: WordListFilter! = ALL, search: String, offset: Int! = 0, limit: Int! = 30): MyWordsDto!
   getUserData: UserDataDto!
+  activityCalendar(days: Int! = 371): ActivityCalendarDto!
 }
 
 enum LearningMode {

@@ -8,6 +8,7 @@ import { StyleSheet, TouchableOpacity, View } from "react-native";
 import FontAwesome from "@expo/vector-icons/FontAwesome";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
+import ActivityCalendar from "@/components/profile/ActivityCalendar";
 
 function StatTile({ icon, color, value, label }: {
   icon: keyof typeof Ionicons.glyphMap
@@ -89,6 +90,8 @@ export default function ProfileScreen() {
           <StatTile icon="trophy-outline" color="#F2C94C" value={learningProgress.mastered} label="mastered"/>
           <StatTile icon="timer-outline" color={colors.green} value={speedAccuracy} label="speed accuracy"/>
         </View>
+
+        <ActivityCalendar/>
       </View>
     </AppContainer>
   );

@@ -1,6 +1,7 @@
 import {
   addDays,
   daysBetween,
+  longestStreak,
   isValidTimezone,
   localDay,
   periodStarts,
@@ -42,6 +43,13 @@ describe('timezone utils', () => {
     expect(starts.week.toISOString()).toBe('2026-06-28T22:00:00.000Z'); // Monday 29 Jun
     expect(starts.month.toISOString()).toBe('2026-06-30T22:00:00.000Z'); // 1 Jul
     expect(starts.year.toISOString()).toBe('2025-12-31T23:00:00.000Z');
+  });
+
+  it('finds the longest run of consecutive days', () => {
+    expect(longestStreak([])).toBe(0);
+    expect(longestStreak(['2026-01-01'])).toBe(1);
+    expect(longestStreak(['2026-01-01', '2026-01-02', '2026-01-04', '2026-01-05', '2026-01-06'])).toBe(3);
+    expect(longestStreak(['2026-02-27', '2026-02-28', '2026-03-01'])).toBe(3);
   });
 
   it('does day arithmetic on calendar days', () => {

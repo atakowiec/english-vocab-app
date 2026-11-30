@@ -1,0 +1,30 @@
+import { Field, Int, ObjectType } from '@nestjs/graphql';
+
+@ObjectType()
+export class ActivityDayDto {
+  /** "YYYY-MM-DD", the user's local day. */
+  @Field()
+  day: string;
+
+  @Field(() => Int)
+  answers: number;
+
+  @Field(() => Int)
+  correctAnswers: number;
+}
+
+/** Practice days for the Profile calendar. Days without answers are left out. */
+@ObjectType()
+export class ActivityCalendarDto {
+  /** Oldest first, within the requested range. */
+  @Field(() => [ActivityDayDto])
+  days: ActivityDayDto[];
+
+  /** Days with answers in the requested range. */
+  @Field(() => Int)
+  activeDays: number;
+
+  /** The longest run of consecutive practice days ever. */
+  @Field(() => Int)
+  longestStreak: number;
+}

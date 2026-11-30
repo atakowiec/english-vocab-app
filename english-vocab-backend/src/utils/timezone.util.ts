@@ -112,6 +112,17 @@ export function streakFromDays(days: string[], today: string): { streak: number;
   return { streak, playedToday };
 }
 
+/** The longest run of consecutive days. `days` are "YYYY-MM-DD", oldest first, without duplicates. */
+export function longestStreak(days: string[]): number {
+  let longest = 0;
+  let current = 0;
+  for (let i = 0; i < days.length; i++) {
+    current = i > 0 && daysBetween(days[i - 1], days[i]) === 1 ? current + 1 : 1;
+    longest = Math.max(longest, current);
+  }
+  return longest;
+}
+
 /** The local calendar day of `date` in `timeZone`, as "YYYY-MM-DD". */
 export function localDay(date: Date, timeZone: string): string {
   const { year, month, day } = wallClock(date, timeZone);

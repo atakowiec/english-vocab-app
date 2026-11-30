@@ -1,0 +1,11 @@
+query ActivityCalendar($days: Int!) {
+    activityCalendar(days: $days) {
+        activeDays
+        longestStreak
+        days {
+            day
+            answers
+            correctAnswers
+        }
+    }
+}

@@ -10,7 +10,8 @@ import LearnEntry from '../learn-status/entity/learn-entry.entity';
 import { LearningMode, LearningSubMode } from '../app.types';
 import { LearningProgressService } from '../learn-status/learning-progress.service';
 import UserDataDto from '../user/dto/user-data.dto';
-import { localDay, periodStarts, safeTimezone, streakFromDays } from '../utils/timezone.util';
+import { addDays, localDay, longestStreak, periodStarts, safeTimezone, streakFromDays } from '../utils/timezone.util';
+import { ActivityCalendarDto } from '../user/dto/activity-calendar.dto';
 import LearningStatsDto from '../user/dto/learning-stats.dto';
 import DailyActivity from '../learn-status/entity/daily-activity.entity';
 
@@ -131,6 +132,29 @@ export class UserDataService {
       rows.map((row) => row.day),
       localDay(now, safeTimezone(user.timezone)),
     );
+  }
+
+  /**
+   * Practice days for the calendar: the last `days` local days (today included). One read of the
+   * user's daily activity rows, which also gives the longest streak ever.
+   */
+  async getActivityCalendar(user: User, days: number, now: Date = new Date()): Promise<ActivityCalendarDto> {
+    const rows = await this.dailyActivityRepository.find({
+      where: { user: { id: user.id } },
+      select: { day: true, answers: true, correctAnswers: true },
+      order: { day: 'ASC' },
+    });
+
+    const from = addDays(localDay(now, safeTimezone(user.timezone)), -(days - 1));
+    const inRange = rows
+      .filter((row) => row.day >= from)
+      .map(({ day, answers, correctAnswers }) => ({ day, answers, correctAnswers }));
+
+    return {
+      days: inRange,
+      activeDays: inRange.length,
+      longestStreak: longestStreak(rows.map((row) => row.day)),
+    };
   }
 
   getExpData(exp: number): ExpDataDto {
