@@ -31,27 +31,31 @@ export default function RectProgressBar({
   const backgroundColor = colors.background_blue_3
   const strokeWidth = 15;
 
-  targetProgress = targetProgress * 0.94 // dunno but it looks like .94 is a 100%
-
-  const w = width - strokeWidth
-  const h = height - strokeWidth
   const r = 30
 
+  // The stroke is centred on the path, so the path runs half a stroke inside every edge.
+  const half = strokeWidth / 2
+  const left = half
+  const top = half
+  const right = width - half
+  const bottom = height - half
+
+  // Clockwise from the middle of the top edge.
   const path = `
-    M ${width / 2},${strokeWidth / 2}
-    H ${width - r - strokeWidth / 2}
-    A ${r},${r} 0 0 1 ${width - strokeWidth / 2},${r + strokeWidth / 2}
-    V ${h - r}
-    A ${r},${r} 0 0 1 ${width - r - strokeWidth / 2},${h}
-    H ${r + strokeWidth / 2}
-    A ${r},${r} 0 0 1 ${strokeWidth / 2},${h - r}
-    V ${r + strokeWidth / 2}
-    A ${r},${r} 0 0 1 ${r + strokeWidth / 2},${strokeWidth / 2}
+    M ${width / 2},${top}
+    H ${right - r}
+    A ${r},${r} 0 0 1 ${right},${top + r}
+    V ${bottom - r}
+    A ${r},${r} 0 0 1 ${right - r},${bottom}
+    H ${left + r}
+    A ${r},${r} 0 0 1 ${left},${bottom - r}
+    V ${top + r}
+    A ${r},${r} 0 0 1 ${left + r},${top}
     Z
   `
 
-  // Perimeter of rounded rect
-  const perimeter = 2 * (w + h - 2 * r) + 2 * Math.PI * r
+  // Four straight sides (each shortened by two corner radii) plus four quarter circles.
+  const perimeter = 2 * (right - left - 2 * r) + 2 * (bottom - top - 2 * r) + 2 * Math.PI * r
 
   // Reanimated shared value
   const animatedProgress = useSharedValue(1)
