@@ -1,77 +1,44 @@
+import { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
+import Animated, { FadeInDown } from "react-native-reanimated";
 import { ThemedText } from "@/components/theme/ThemedText";
 import AppContainer from "@/components/index/AppContainer";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
-import SectionBox from "@/components/index/SectionBox";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { LearningModeCard, SpeedTestCard } from "@/components/mode-selector/ModeCards";
+import { useUserDataStore } from "@/hooks/store/userDataStore";
+
+function Appear({ index, children }: { index: number; children: ReactNode }) {
+  return <Animated.View entering={FadeInDown.delay(index * 90).duration(380)}>{children}</Animated.View>;
+}
+
+/** A line about what is waiting, so the choice is easy. */
+function useSubtitle(): string {
+  const { loaded, learningProgress, playedToday } = useUserDataStore();
+  if (!loaded) return "Your vocabulary adventure awaits.";
+  const due = learningProgress.dueToday;
+  if (due > 0) return `${due} ${due === 1 ? "review is" : "reviews are"} waiting in Learning Mode.`;
+  if (!playedToday) return "Start with Learning Mode, then race the clock.";
+  return "Feeling quick? Try to beat your Speed Test record.";
+}
 
 export default function ModeSelectorScreen() {
-  const router = useRouter();
+  const subtitle = useSubtitle();
 
   return (
     <AppContainer>
-      <ThemedText type={"title"}>Select learning mode!</ThemedText>
-      <ThemedText type={"default"} colorKey={"text_secondary"}>
-        Your vocabulary adventure awaits.
-      </ThemedText>
-      <View style={styles.modesBox}>
-        <TouchableOpacity style={[styles.modeCardTouchable]} activeOpacity={.6}
-                          onPress={() => router.push("/(app)/modes/speed-mode-lobby")}>
-          <SectionBox style={[styles.modeCard]}>
-            <View style={styles.modeNameBox}>
-              <MaterialCommunityIcons name="timer" size={25} color="white"/>
-              <ThemedText type={"defaultSemiBold"}>
-                Speed Test
-              </ThemedText>
-            </View>
-            <ThemedText type={"default"} colorKey={"text_secondary"} style={{ fontSize: 14, flex: 1 }}>
-              Fast recall under pressure.
-            </ThemedText>
-          </SectionBox>
-        </TouchableOpacity>
-        <TouchableOpacity style={[styles.modeCardTouchable]} activeOpacity={.6}
-                          onPress={() => router.push("/(app)/modes/learning-mode-lobby")}>
-          <SectionBox style={[styles.modeCard]}>
-            <View style={styles.modeNameBox}>
-              <Ionicons name="sparkles" size={25} color={"white"}/>
-              <ThemedText type={"defaultSemiBold"}>
-                Learning Mode
-              </ThemedText>
-            </View>
-            <ThemedText type={"default"} colorKey={"text_secondary"} style={{ fontSize: 14, flex: 1 }}>
-              Smart word training with rotating challenges for faster vocabulary mastery.
-            </ThemedText>
-          </SectionBox>
-        </TouchableOpacity>
+      <View style={styles.container}>
+        <Appear index={0}>
+          <View style={{ gap: 4 }}>
+            <ThemedText type="title">Choose your mode</ThemedText>
+            <ThemedText colorKey="text_secondary">{subtitle}</ThemedText>
+          </View>
+        </Appear>
+        <Appear index={1}><LearningModeCard/></Appear>
+        <Appear index={2}><SpeedTestCard/></Appear>
       </View>
     </AppContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  modeCardTouchable: {
-    borderRadius: 20,
-    flex: 1,
-  },
-  blueButton: {
-    padding: 20,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-    flexDirection: "row",
-    gap: 10,
-  },
-  modesBox: {
-    gap: 10,
-    marginTop: 20,
-  },
-  modeCard: {
-    flexDirection: "column",
-    alignItems: "flex-start",
-  },
-  modeNameBox: {
-    flexDirection: "row",
-    gap: 10,
-    alignItems: "center",
-  }
-})
+  container: { gap: 16 },
+});

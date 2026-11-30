@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import { useRouter } from "expo-router";
-import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from "react-native-reanimated";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { ThemedText } from "@/components/theme/ThemedText";
 import AnimatedRing from "@/components/home/AnimatedRing";
+import GradientCard from "@/components/ui/GradientCard";
 import { useThemeColors } from "@/hooks/theme/useThemeColor";
 import { useUserDataStore } from "@/hooks/store/userDataStore";
 import { usePreferences } from "@/context/PreferencesContext";
@@ -35,9 +35,6 @@ export default function TodayHero() {
   const atRisk = loaded && streak > 0 && !playedToday;
   const evening = atRisk && new Date().getHours() >= 18;
   const savedByFreeze = atRisk && lastFrozenDay === localDayKey(-1);
-  // The background is drawn at the card's measured size: percentage sizes on the root Svg are
-  // unreliable (wrong for a frame, or on Android), which let the page show at the edges.
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
 
   // The flame flickers while the streak is in danger in the evening.
   const flicker = useSharedValue(1);
@@ -64,26 +61,7 @@ export default function TodayHero() {
       : { label: "Goal done: learn more", icon: "rocket" as const };
 
   return (
-    <View style={[styles.card, { backgroundColor: colors.background_blue_2 }]}
-          onLayout={event => {
-            const { width, height } = event.nativeEvent.layout;
-            setSize(current => current?.width === width && current.height === height ? current : { width, height });
-          }}>
-      {size && (
-        // The card's own borderRadius + overflow clip the corners; the drawing itself stays square,
-        // so there is only one anti-aliased edge.
-        <Svg style={StyleSheet.absoluteFill} width={size.width} height={size.height} pointerEvents="none">
-          <Defs>
-            <LinearGradient id="todayHero" x1="0" y1="0" x2="1" y2="1">
-              <Stop offset="0" stopColor="#17345C"/>
-              <Stop offset="1" stopColor={colors.background_blue_2}/>
-            </LinearGradient>
-          </Defs>
-          <Rect x={0} y={0} width={size.width} height={size.height} fill="url(#todayHero)"/>
-          <Circle cx={size.width * 0.92} cy={size.height * 0.06} r={90} fill={colors.accent_blue} opacity={0.12}/>
-          <Circle cx={size.width * 0.04} cy={size.height} r={60} fill={colors.accent_blue} opacity={0.06}/>
-        </Svg>
-      )}
+    <GradientCard from="#17345C" to={colors.background_blue_2} glow={colors.accent_blue} style={styles.card}>
 
       <View style={styles.top}>
         <AnimatedRing progress={learned / goal} size={124} strokeWidth={11}
@@ -146,12 +124,12 @@ export default function TodayHero() {
         <Ionicons name={action.icon} size={18} color={colors.background_blue_1}/>
         <ThemedText colorKey="background_blue_1" style={styles.ctaText}>{action.label}</ThemedText>
       </TouchableOpacity>
-    </View>
+    </GradientCard>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 26, padding: 18, gap: 18, overflow: "hidden" },
+  card: { padding: 18, gap: 18 },
   top: { flexDirection: "row", alignItems: "center", gap: 18 },
   ringValue: { fontSize: 30, fontWeight: "800", lineHeight: 34 },
   ringGoal: { fontSize: 18, fontWeight: "600" },
