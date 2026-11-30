@@ -6,6 +6,7 @@ import { ThemedText } from "@/components/theme/ThemedText";
 import { useThemeColors } from "@/hooks/theme/useThemeColor";
 import { ActivityCalendarDocument, ActivityCalendarQuery } from "@/graphql/gql-generated";
 import { haptics } from "@/utils/haptics";
+import { ICE } from "@/constants/streak";
 
 const WEEKS = 53;
 const CELL = 13;
@@ -31,6 +32,7 @@ function level(answers: number): number {
 function describe(date: Date, info: DayInfo | undefined): string {
   const label = date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
   if (!info) return `${label} · no practice`;
+  if (info.frozen) return `${label} · covered by a streak freeze`;
   return `${label} · ${info.answers} ${info.answers === 1 ? "answer" : "answers"}, ${info.correctAnswers} correct`;
 }
 
@@ -73,6 +75,7 @@ export default function ActivityCalendar() {
 
   const byDay = useMemo(() => new Map((calendar?.days ?? []).map(info => [info.day, info])), [calendar]);
   const selectedDate = selected ? weeks.flat().find(date => dayKey(date) === selected) : null;
+  const anyFrozen = (calendar?.days ?? []).some(info => info.frozen);
 
   return (
     <View style={[styles.box, { backgroundColor: colors.background_blue_2 }]}>
@@ -114,7 +117,7 @@ export default function ActivityCalendar() {
                     const key = dayKey(date);
                     if (key > today) return <View key={key} style={styles.cell}/>;
                     const info = byDay.get(key);
-                    const shade = info ? level(info.answers) : 0;
+                    const shade = info && !info.frozen ? level(info.answers) : 0;
                     return (
                       <TouchableOpacity key={key} activeOpacity={0.7} hitSlop={2}
                                         accessibilityLabel={describe(date, info)}
@@ -126,6 +129,7 @@ export default function ActivityCalendar() {
                                           styles.cell,
                                           { backgroundColor: shade ? colors.accent_blue : colors.background_blue_3 },
                                           shade > 0 && { opacity: OPACITY[shade - 1] },
+                                          info?.frozen && styles.frozen,
                                           key === today && styles.today,
                                           key === selected && { borderColor: colors.text_primary, borderWidth: 1.5 },
                                         ]}/>
@@ -142,6 +146,12 @@ export default function ActivityCalendar() {
         <ThemedText type="small" colorKey="text_secondary" style={{ flex: 1 }} numberOfLines={1}>
           {selectedDate ? describe(selectedDate, byDay.get(selected!)) : "Tap a day for details"}
         </ThemedText>
+        {anyFrozen && (
+          <View style={styles.legend}>
+            <View style={[styles.legendCell, styles.frozen]}/>
+            <ThemedText colorKey="text_secondary" style={styles.legendText}>Frozen</ThemedText>
+          </View>
+        )}
         <View style={styles.legend}>
           <ThemedText colorKey="text_secondary" style={styles.legendText}>Less</ThemedText>
           <View style={[styles.legendCell, { backgroundColor: colors.background_blue_3 }]}/>
@@ -168,6 +178,7 @@ const styles = StyleSheet.create({
   column: { gap: GAP },
   cell: { width: CELL, height: CELL, borderRadius: 3 },
   today: { borderWidth: 1.5, borderColor: "#FFFFFF80" },
+  frozen: { backgroundColor: ICE, opacity: 0.6 },
   footer: { flexDirection: "row", alignItems: "center", gap: 10 },
   legend: { flexDirection: "row", alignItems: "center", gap: 3 },
   legendCell: { width: 10, height: 10, borderRadius: 2 },

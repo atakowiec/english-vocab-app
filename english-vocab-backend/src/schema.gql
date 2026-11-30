@@ -135,6 +135,8 @@ type UserDataDto {
   userId: Int!
   streak: Int!
   playedToday: Boolean!
+  streakFreezes: Int!
+  lastFrozenDay: String
   lastPlayedMode: String
   learningStats: LearningStatsDto!
   expData: ExpDataDto!
@@ -146,6 +148,7 @@ type ActivityDayDto {
   day: String!
   answers: Int!
   correctAnswers: Int!
+  frozen: Boolean!
 }
 
 type ActivityCalendarDto {

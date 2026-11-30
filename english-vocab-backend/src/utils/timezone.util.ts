@@ -97,27 +97,33 @@ export function utcOffsetString(date: Date, timeZone: string): string {
   return `${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
 }
 
+/** A day with activity; `frozen` days (covered by a streak freeze) keep a streak going but don't count. */
+export type ActivityDay = { day: string; frozen?: boolean };
+
 /**
  * Consecutive days with activity, ending today or yesterday (an unplayed today doesn't break it
- * yet). `days` are "YYYY-MM-DD", newest first, without duplicates.
+ * yet). `days` are newest first, without duplicates. Frozen days bridge the run but aren't counted.
  */
-export function streakFromDays(days: string[], today: string): { streak: number; playedToday: boolean } {
+export function streakFromDays(days: ActivityDay[], today: string): { streak: number; playedToday: boolean } {
   if (!days.length) return { streak: 0, playedToday: false };
-  const sinceLast = daysBetween(days[0], today);
-  const playedToday = sinceLast === 0;
+  const sinceLast = daysBetween(days[0].day, today);
+  const playedToday = sinceLast === 0 && !days[0].frozen;
   if (sinceLast > 1) return { streak: 0, playedToday };
 
-  let streak = 1;
-  for (let i = 1; i < days.length && daysBetween(days[i], days[i - 1]) === 1; i++) streak++;
+  let streak = days[0].frozen ? 0 : 1;
+  for (let i = 1; i < days.length && daysBetween(days[i].day, days[i - 1].day) === 1; i++) {
+    if (!days[i].frozen) streak++;
+  }
   return { streak, playedToday };
 }
 
-/** The longest run of consecutive days. `days` are "YYYY-MM-DD", oldest first, without duplicates. */
-export function longestStreak(days: string[]): number {
+/** The longest streak ever. `days` are oldest first, without duplicates; frozen days bridge but don't count. */
+export function longestStreak(days: ActivityDay[]): number {
   let longest = 0;
   let current = 0;
   for (let i = 0; i < days.length; i++) {
-    current = i > 0 && daysBetween(days[i - 1], days[i]) === 1 ? current + 1 : 1;
+    const continues = i > 0 && daysBetween(days[i - 1].day, days[i].day) === 1;
+    current = (continues ? current : 0) + (days[i].frozen ? 0 : 1);
     longest = Math.max(longest, current);
   }
   return longest;

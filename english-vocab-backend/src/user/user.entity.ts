@@ -34,6 +34,14 @@ export class User {
   @Column({ type: 'varchar', length: 64, default: 'Europe/Warsaw' })
   timezone: string;
 
+  /** Unused streak freezes (0 to MAX_STREAK_FREEZES); each one covers a missed day. */
+  @Column({ default: 0 })
+  streakFreezes: number;
+
+  /** Local day ("YYYY-MM-DD") the last freeze was earned, so a milestone day awards only once. */
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  streakFreezeEarnedOn: string | null;
+
   /** Part of every token; bumped when the password changes, which signs out all other devices. */
   @Column({ default: 0 })
   tokenVersion: number;

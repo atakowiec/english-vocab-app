@@ -11,6 +11,10 @@ export class ActivityDayDto {
 
   @Field(() => Int)
   correctAnswers: number;
+
+  /** No answers, but a streak freeze covered the day. */
+  @Field()
+  frozen: boolean;
 }
 
 /** Practice days for the Profile calendar. Days without answers are left out. */
@@ -20,7 +24,7 @@ export class ActivityCalendarDto {
   @Field(() => [ActivityDayDto])
   days: ActivityDayDto[];
 
-  /** Days with answers in the requested range. */
+  /** Days with answers in the requested range (frozen days don't count). */
   @Field(() => Int)
   activeDays: number;
 

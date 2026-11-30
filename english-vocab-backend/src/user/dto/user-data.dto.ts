@@ -21,6 +21,14 @@ export default class UserDataDto {
   @Field()
   playedToday: boolean;
 
+  /** Unused streak freezes (at most 2). */
+  @Field(() => Int)
+  streakFreezes: number;
+
+  /** The latest day a freeze covered ("YYYY-MM-DD"), to tell the user it saved their streak. */
+  @Field(() => String, { nullable: true })
+  lastFrozenDay: string | null;
+
   @Field(() => String, { nullable: true })
   lastPlayedMode: LearningMode | null;
 

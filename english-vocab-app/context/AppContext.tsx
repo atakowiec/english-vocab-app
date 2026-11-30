@@ -5,6 +5,7 @@ import {useReminders} from "@/hooks/useReminders";
 import CelebrationOverlay from "@/components/celebration/CelebrationOverlay";
 import OfflineBanner from "@/components/OfflineBanner";
 import {useOutboxSync} from "@/hooks/useOutboxSync";
+import {useFreezeToast} from "@/hooks/useFreezeToast";
 
 type AppContextType = {
   refreshUserData: () => Promise<void>,
@@ -17,6 +18,7 @@ export default function AppContextProvider({children}: { children: ReactNode }) 
   const [loadingVisible, setLoadingVisible] = useState<boolean>(false)
   const {refreshUserData} = useAuth()
   useReminders()
+  useFreezeToast()
   // Saved answers go out when the app starts or the connection is back; then refresh progress.
   useOutboxSync(() => {
     refreshUserData().catch(error => console.warn("Could not refresh progress after syncing:", error))

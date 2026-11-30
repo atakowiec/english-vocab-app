@@ -208,20 +208,44 @@ describe('UserDataService', () => {
 
     // today, yesterday, then a gap
     activityRepo.find.mockResolvedValueOnce(days(0, 1, 3));
-    await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({ streak: 2, playedToday: true });
+    await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({
+      streak: 2,
+      playedToday: true,
+      lastFrozenDay: null,
+    });
     expect(activityRepo.find).toHaveBeenCalledWith(
       expect.objectContaining({ where: { user: { id: 11 } }, order: { day: 'DESC' } }),
     );
 
     // streak may end yesterday
     activityRepo.find.mockResolvedValueOnce(days(1, 2, 3));
-    await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({ streak: 3, playedToday: false });
+    await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({
+      streak: 3,
+      playedToday: false,
+      lastFrozenDay: null,
+    });
 
     // last activity 2+ days ago -> 0
     activityRepo.find.mockResolvedValueOnce(days(4));
-    await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({ streak: 0, playedToday: false });
+    await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({
+      streak: 0,
+      playedToday: false,
+      lastFrozenDay: null,
+    });
+
+    // A freeze covered yesterday: the streak lives on and the day is reported.
+    activityRepo.find.mockResolvedValueOnce([{ day: day(1), frozen: true }, ...days(2, 3)]);
+    await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({
+      streak: 2,
+      playedToday: false,
+      lastFrozenDay: day(1),
+    });
 
     activityRepo.find.mockResolvedValueOnce([]);
-    await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({ streak: 0, playedToday: false });
+    await expect(service.getStreakInfo({ id: 11 } as any, now)).resolves.toEqual({
+      streak: 0,
+      playedToday: false,
+      lastFrozenDay: null,
+    });
   });
 });

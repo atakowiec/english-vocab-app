@@ -1,5 +1,6 @@
 import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { addDailyActivity } from './daily-activity';
+import { applyStreakFreezes, awardStreakFreeze } from './streak-freeze';
 import { safeTimezone } from '../utils/timezone.util';
 import { User } from '../user/user.entity';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -147,8 +148,12 @@ export class LearningService {
       }
 
       if (entries.length) {
+        const timeZone = safeTimezone(user.timezone);
         await manager.createQueryBuilder().insert().into(LearnEntry).values(entries).orIgnore().execute();
-        await addDailyActivity(manager, user.id, safeTimezone(user.timezone), acceptedAnswers);
+        // Cover days missed since the last practice first, so today's answers continue the streak.
+        await applyStreakFreezes(manager, user.id, timeZone);
+        const firstToday = await addDailyActivity(manager, user.id, timeZone, acceptedAnswers);
+        if (firstToday) await awardStreakFreeze(manager, user.id, timeZone);
       }
     });
 

@@ -7,6 +7,7 @@ import {
   periodStarts,
   safeTimezone,
   startOfLocalDay,
+  streakFromDays,
   zonedTimeToUtc,
 } from './timezone.util';
 
@@ -46,10 +47,27 @@ describe('timezone utils', () => {
   });
 
   it('finds the longest run of consecutive days', () => {
+    const days = (...list: string[]) => list.map((day) => ({ day }));
     expect(longestStreak([])).toBe(0);
-    expect(longestStreak(['2026-01-01'])).toBe(1);
-    expect(longestStreak(['2026-01-01', '2026-01-02', '2026-01-04', '2026-01-05', '2026-01-06'])).toBe(3);
-    expect(longestStreak(['2026-02-27', '2026-02-28', '2026-03-01'])).toBe(3);
+    expect(longestStreak(days('2026-01-01'))).toBe(1);
+    expect(longestStreak(days('2026-01-01', '2026-01-02', '2026-01-04', '2026-01-05', '2026-01-06'))).toBe(3);
+    expect(longestStreak(days('2026-02-27', '2026-02-28', '2026-03-01'))).toBe(3);
+    // A frozen day bridges the gap without counting.
+    expect(longestStreak([{ day: '2026-01-01' }, { day: '2026-01-02', frozen: true }, { day: '2026-01-03' }])).toBe(2);
+  });
+
+  it('counts the current streak, with frozen days bridging gaps', () => {
+    const today = '2026-07-10';
+    expect(streakFromDays([], today)).toEqual({ streak: 0, playedToday: false });
+    expect(streakFromDays([{ day: '2026-07-10' }, { day: '2026-07-09' }], today)).toEqual({
+      streak: 2,
+      playedToday: true,
+    });
+    // Yesterday was frozen: the streak lives on, today is still open.
+    expect(
+      streakFromDays([{ day: '2026-07-09', frozen: true }, { day: '2026-07-08' }, { day: '2026-07-07' }], today),
+    ).toEqual({ streak: 2, playedToday: false });
+    expect(streakFromDays([{ day: '2026-07-07' }], today)).toEqual({ streak: 0, playedToday: false });
   });
 
   it('does day arithmetic on calendar days', () => {

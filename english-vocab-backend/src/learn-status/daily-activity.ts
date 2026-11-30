@@ -19,17 +19,19 @@ export function countByDay(answers: Answer[], timeZone: string): Map<string, { a
 /**
  * Adds answers to the user's daily activity rows, creating them as needed. One statement, so
  * concurrent batches can't lose counts. Call inside the transaction that saves the answers.
+ * Resolves true when a day row was created (the first answers of a day).
  */
 export async function addDailyActivity(
   manager: EntityManager,
   userId: number,
   timeZone: string,
   answers: Answer[],
-): Promise<void> {
+): Promise<boolean> {
   const days = [...countByDay(answers, timeZone)];
-  if (!days.length) return;
+  if (!days.length) return false;
 
-  await manager.query(
+  // MySQL reports 1 affected row per inserted row and 2 per updated one.
+  const result = await manager.query<{ affectedRows?: number } | undefined>(
     `INSERT INTO \`daily_activity\` (\`userId\`, \`day\`, \`answers\`, \`correctAnswers\`)
      VALUES ${days.map(() => '(?, ?, ?, ?)').join(', ')} AS new
      ON DUPLICATE KEY UPDATE
@@ -37,4 +39,5 @@ export async function addDailyActivity(
        \`correctAnswers\` = \`daily_activity\`.\`correctAnswers\` + new.\`correctAnswers\``,
     days.flatMap(([day, counts]) => [userId, day, counts.answers, counts.correct]),
   );
+  return (result?.affectedRows ?? 0) < days.length * 2;
 }

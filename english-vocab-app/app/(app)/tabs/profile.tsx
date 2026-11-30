@@ -9,6 +9,7 @@ import FontAwesome from "@expo/vector-icons/FontAwesome";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import ActivityCalendar from "@/components/profile/ActivityCalendar";
+import StreakFreezeCard from "@/components/profile/StreakFreezeCard";
 
 function StatTile({ icon, color, value, label }: {
   icon: keyof typeof Ionicons.glyphMap
@@ -91,6 +92,7 @@ export default function ProfileScreen() {
           <StatTile icon="timer-outline" color={colors.green} value={speedAccuracy} label="speed accuracy"/>
         </View>
 
+        <StreakFreezeCard/>
         <ActivityCalendar/>
       </View>
     </AppContainer>

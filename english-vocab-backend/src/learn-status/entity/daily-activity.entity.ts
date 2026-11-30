@@ -31,4 +31,8 @@ export default class DailyActivity {
 
   @Column({ default: 0 })
   correctAnswers: number;
+
+  /** A missed day covered by a streak freeze: it keeps the streak going but doesn't add to it. */
+  @Column({ default: false })
+  frozen: boolean;
 }

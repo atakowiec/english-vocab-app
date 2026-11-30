@@ -1,3 +1,9 @@
+// Streak freezes have their own tests (streak-freeze.spec.ts).
+jest.mock('./streak-freeze', () => ({
+  applyStreakFreezes: jest.fn(),
+  awardStreakFreeze: jest.fn(),
+}));
+
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';

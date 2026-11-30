@@ -11,6 +11,8 @@ export const useUserDataStore = create<UserDataStore>(set => ({
   loaded: false,
   streak: 0,
   playedToday: false,
+  streakFreezes: 0,
+  lastFrozenDay: null,
   speedModeProgress: {
     streak: 0,
     correctAnswers: 0,

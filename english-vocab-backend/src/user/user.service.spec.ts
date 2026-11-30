@@ -43,6 +43,8 @@ describe('UserService', () => {
       learnEntries: [],
       exp: 0,
       timezone: 'Europe/Warsaw',
+      streakFreezes: 0,
+      streakFreezeEarnedOn: null,
       tokenVersion: 0,
       passwordResetHash: null,
       passwordResetExpiresAt: null,

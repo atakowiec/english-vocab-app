@@ -12,6 +12,7 @@ import { LearningProgressService } from '../learn-status/learning-progress.servi
 import UserDataDto from '../user/dto/user-data.dto';
 import { addDays, localDay, longestStreak, periodStarts, safeTimezone, streakFromDays } from '../utils/timezone.util';
 import { ActivityCalendarDto } from '../user/dto/activity-calendar.dto';
+import { applyStreakFreezes } from '../learn-status/streak-freeze';
 import LearningStatsDto from '../user/dto/learning-stats.dto';
 import DailyActivity from '../learn-status/entity/daily-activity.entity';
 
@@ -46,19 +47,34 @@ export class UserDataService {
   }
 
   async getUserData(user: User): Promise<UserDataDto> {
-    const [{ streak, playedToday }, lastPlayedMode, learningStats, speedModeProgress, learningProgress] =
-      await Promise.all([
-        this.getStreakInfo(user),
-        this.getLastPlayedMode(user),
-        this.getLearningStats(user),
-        this.getUserProgress(LearningSubMode.SPEED_TEST, user),
-        this.learningProgressService.getLearningProgress(user),
-      ]);
+    // Days missed since the last practice are covered with freezes when the progress is read, not
+    // only when the user plays again, so the streak on screen is right after a missed day.
+    await this.dailyActivityRepository.manager.transaction((manager) =>
+      applyStreakFreezes(manager, user.id, safeTimezone(user.timezone)),
+    );
+
+    const [
+      { streak, playedToday, lastFrozenDay },
+      lastPlayedMode,
+      learningStats,
+      speedModeProgress,
+      learningProgress,
+      freezes,
+    ] = await Promise.all([
+      this.getStreakInfo(user),
+      this.getLastPlayedMode(user),
+      this.getLearningStats(user),
+      this.getUserProgress(LearningSubMode.SPEED_TEST, user),
+      this.learningProgressService.getLearningProgress(user),
+      this.userRepository.findOne({ where: { id: user.id }, select: { id: true, streakFreezes: true } }),
+    ]);
 
     return {
       userId: user.id,
       streak,
       playedToday,
+      streakFreezes: freezes?.streakFreezes ?? 0,
+      lastFrozenDay,
       lastPlayedMode,
       learningStats,
       speedModeProgress,
@@ -121,17 +137,20 @@ export class UserDataService {
    * The streak, and whether today already counts toward it, in the user's time zone. Reads the
    * daily activity rows (one per active day), newest first.
    */
-  async getStreakInfo(user: User, now: Date = new Date()): Promise<{ streak: number; playedToday: boolean }> {
+  async getStreakInfo(
+    user: User,
+    now: Date = new Date(),
+  ): Promise<{ streak: number; playedToday: boolean; lastFrozenDay: string | null }> {
     const rows = await this.dailyActivityRepository.find({
       where: { user: { id: user.id } },
-      select: { day: true },
+      select: { day: true, frozen: true },
       order: { day: 'DESC' },
     });
 
-    return streakFromDays(
-      rows.map((row) => row.day),
-      localDay(now, safeTimezone(user.timezone)),
-    );
+    return {
+      ...streakFromDays(rows, localDay(now, safeTimezone(user.timezone))),
+      lastFrozenDay: rows.find((row) => row.frozen)?.day ?? null,
+    };
   }
 
   /**
@@ -141,19 +160,19 @@ export class UserDataService {
   async getActivityCalendar(user: User, days: number, now: Date = new Date()): Promise<ActivityCalendarDto> {
     const rows = await this.dailyActivityRepository.find({
       where: { user: { id: user.id } },
-      select: { day: true, answers: true, correctAnswers: true },
+      select: { day: true, answers: true, correctAnswers: true, frozen: true },
       order: { day: 'ASC' },
     });
 
     const from = addDays(localDay(now, safeTimezone(user.timezone)), -(days - 1));
     const inRange = rows
       .filter((row) => row.day >= from)
-      .map(({ day, answers, correctAnswers }) => ({ day, answers, correctAnswers }));
+      .map(({ day, answers, correctAnswers, frozen }) => ({ day, answers, correctAnswers, frozen }));
 
     return {
       days: inRange,
-      activeDays: inRange.length,
-      longestStreak: longestStreak(rows.map((row) => row.day)),
+      activeDays: inRange.filter((row) => !row.frozen).length,
+      longestStreak: longestStreak(rows),
     };
   }
 
