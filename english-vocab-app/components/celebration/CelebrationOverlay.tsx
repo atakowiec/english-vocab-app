@@ -10,6 +10,7 @@ import { useUserDataStore } from "@/hooks/store/userDataStore";
 import { usePreferences } from "@/context/PreferencesContext";
 import { DAILY_GOAL_PREFERENCE_KEY, toDailyGoal } from "@/constants/dailyGoal";
 import { haptics } from "@/utils/haptics";
+import { sounds } from "@/utils/sounds";
 import { useOverlayStore } from "@/hooks/store/overlayStore";
 
 const CELEBRATED_PREFERENCE_KEY = "goal-celebrated-on";
@@ -60,6 +61,7 @@ export default function CelebrationOverlay() {
 
     if (goal) setPreference(CELEBRATED_PREFERENCE_KEY, todayKey());
     haptics.success();
+    sounds.levelUp();
     setCelebration({ goal, level: levelUp ? level : null, learnedToday, streak });
   }, [loaded, dataLoaded, learnedToday, level, dailyGoal, celebratedOn, streak, setPreference]);
 

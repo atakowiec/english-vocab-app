@@ -23,6 +23,7 @@ import { useOverlayStore } from "@/hooks/store/overlayStore";
 import { MarkAchievementsSeenDocument } from "@/graphql/gql-generated";
 import { Achievement, medalColors } from "@/constants/achievements";
 import { haptics } from "@/utils/haptics";
+import { sounds } from "@/utils/sounds";
 
 /** More than this at once (e.g. the first check of an existing account) are shown as one summary. */
 const SUMMARY_FROM = 4;
@@ -95,6 +96,7 @@ function UnlockCard({ achievement, position, count, onNext }: {
 
   useEffect(() => {
     haptics.success();
+    sounds.medal();
     pop.value = withSequence(withSpring(1.15, { damping: 8, stiffness: 140 }), withSpring(1, { damping: 12 }));
     spin.value = withTiming(1, { duration: 900, easing: Easing.out(Easing.cubic) });
     glow.value = withDelay(300, withRepeat(withSequence(withTiming(1, { duration: 1100 }), withTiming(0.4, { duration: 1100 })), -1));
@@ -143,6 +145,7 @@ function SummaryCard({ achievements, onDone }: { achievements: Achievement[]; on
 
   useEffect(() => {
     haptics.success();
+    sounds.medal();
   }, []);
 
   return (

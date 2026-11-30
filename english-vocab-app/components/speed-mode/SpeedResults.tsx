@@ -12,6 +12,7 @@ import { useSpeedModeData } from "@/context/SpeedModeContext";
 import { DIFFICULTY_INFO } from "@/constants/speedMode";
 import { HOME_ROUTE } from "@/constants/routes";
 import { haptics } from "@/utils/haptics";
+import { sounds } from "@/utils/sounds";
 
 const GOLD = "#F2C94C";
 const FLAME = "#FF9408";
@@ -36,7 +37,10 @@ export default function SpeedResults() {
 
   useEffect(() => {
     pop.value = withDelay(100, withSpring(1, { damping: 10, stiffness: 140 }));
-    if (newBest) haptics.success();
+    if (newBest) {
+      haptics.success();
+      sounds.levelUp();
+    }
   }, [pop, newBest]);
 
   const popStyle = useAnimatedStyle(() => ({ transform: [{ scale: pop.value }] }));

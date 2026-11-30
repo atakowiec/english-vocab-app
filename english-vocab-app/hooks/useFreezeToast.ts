@@ -3,6 +3,7 @@ import Toast from "react-native-toast-message";
 import { useUserDataStore } from "@/hooks/store/userDataStore";
 import { MAX_STREAK_FREEZES } from "@/constants/streak";
 import { haptics } from "@/utils/haptics";
+import { sounds } from "@/utils/sounds";
 
 /** A toast when new progress data shows a freshly earned streak freeze. */
 export function useFreezeToast() {
@@ -18,6 +19,7 @@ export function useFreezeToast() {
     if (before === null || freezes <= before) return;
 
     haptics.success();
+    sounds.medal();
     Toast.show({
       type: "success",
       text1: "You earned a streak freeze ❄",

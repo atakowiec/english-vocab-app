@@ -5,6 +5,8 @@ import {GameStage, ProgressData, toQuestion, useGlobalLearningContext, WordType}
 import {useReportContext} from "@/context/ReportContext";
 import {router} from "expo-router";
 import {useOnline} from "@/hooks/useOnline";
+import {haptics} from "@/utils/haptics";
+import {sounds} from "@/utils/sounds";
 import {
   ANSWER_TIME,
   BEST_STREAKS_PREFERENCE_KEY,
@@ -94,6 +96,8 @@ export const SpeedModeProvider = ({children}: { children: ReactNode }) => {
 
   const record = useCallback((word: WordType, answer: string) => {
     const correct = recordAnswer(toQuestion(word), answer, "SPEED_TEST")
+    haptics.result(correct)
+    sounds.result(correct)
     const streak = correct ? runStreak + 1 : 0
     setRunStreak(streak)
     setBestRunStreak(best => Math.max(best, streak))

@@ -2,6 +2,7 @@ import {ReactNode, useEffect, useState} from "react";
 import {Animated, StyleProp, StyleSheet, TouchableOpacity, View, ViewStyle} from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {haptics} from "@/utils/haptics";
+import {sounds} from "@/utils/sounds";
 import SpeakButton from "@/components/SpeakButton";
 import {ThemedText} from "@/components/theme/ThemedText";
 import ThemedButton from "@/components/theme/ThemedButton";
@@ -150,6 +151,7 @@ export function FeedbackBar({correct, title, detail, onContinue, speakText, auto
 
   useEffect(() => {
     haptics.result(correct);
+    sounds.result(correct);
     Animated.spring(value, {toValue: 1, useNativeDriver: true, speed: 14, bounciness: 6}).start();
   }, [value, correct]);
 

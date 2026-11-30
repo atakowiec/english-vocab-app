@@ -41,7 +41,8 @@
         {
           "color": "#5B8CFF"
         }
-      ]
+      ],
+      "expo-audio"
     ],
     "experiments": {
       "typedRoutes": true

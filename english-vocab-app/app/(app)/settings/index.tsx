@@ -9,6 +9,7 @@ import { useAuth } from "@/context/AuthContext";
 import { DAILY_GOAL_PREFERENCE_KEY, DAILY_GOALS, toDailyGoal } from "@/constants/dailyGoal";
 import { SESSION_SIZE_PREFERENCE_KEY, SESSION_SIZES, toSessionSize } from "@/context/LearningModeContext";
 import { HAPTICS_PREFERENCE_KEY } from "@/utils/haptics";
+import { sounds, SOUNDS_PREFERENCE_KEY } from "@/utils/sounds";
 import RemindersSection from "@/components/settings/RemindersSection";
 import {
   getEnglishVoices,
@@ -38,6 +39,7 @@ export default function SettingsScreen() {
   const dailyGoal = toDailyGoal(getPreference(DAILY_GOAL_PREFERENCE_KEY));
   const sessionSize = toSessionSize(getPreference(SESSION_SIZE_PREFERENCE_KEY));
   const hapticsEnabled = getPreference<boolean>(HAPTICS_PREFERENCE_KEY, true) !== false;
+  const soundsEnabled = getPreference<boolean>(SOUNDS_PREFERENCE_KEY, true) !== false;
   const speechRate = toSpeechRate(getPreference(SPEECH_RATE_PREFERENCE_KEY));
   const autoPlay = getPreference<boolean>(SPEECH_AUTOPLAY_PREFERENCE_KEY, true) !== false;
   const storedVoice = getPreference<string | null>(VOICE_PREFERENCE_KEY, null);
@@ -73,6 +75,14 @@ export default function SettingsScreen() {
         </SettingsSection>
 
         <SettingsSection title="Feedback">
+          <SettingsSwitchRow icon="volume-high-outline" label="Sounds" description="Answers, level ups and medals"
+                             value={soundsEnabled}
+                             onValueChange={value => {
+                               setPreference(SOUNDS_PREFERENCE_KEY, value);
+                               // A little taste of what was just turned on (the helper picks the
+                               // new value up on the next render).
+                               if (value) setTimeout(() => sounds.result(true), 50);
+                             }}/>
           <SettingsSwitchRow icon="phone-portrait-outline" label="Haptics" description="Vibrate on answers and taps"
                              value={hapticsEnabled} onValueChange={value => setPreference(HAPTICS_PREFERENCE_KEY, value)}/>
         </SettingsSection>
