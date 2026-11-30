@@ -1,85 +1,65 @@
-import { ThemedText } from "@/components/theme/ThemedText";
-import AppContainer from "@/components/index/AppContainer";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { useThemeColors } from "@/hooks/theme/useThemeColor";
-import FontAwesome from "@expo/vector-icons/FontAwesome";
-import ProfileSection from "@/components/index/ProfileSection";
-import StreakSection from "@/components/index/StreakSection";
-import GoalSection from "@/components/index/GoalSection";
-import TodaysWordSection from "@/components/index/TodaysWordSection";
-import ReviewsDueSection from "@/components/index/ReviewsDueSection";
-import { useAppContext } from "@/context/AppContext";
-import { useCallback, useEffect, useState } from "react";
-import ThemedRefreshControl from "@/components/theme/ThemedRefreshControl";
-import { useUserDataStore } from "@/hooks/store/userDataStore";
-import { useRouter } from "expo-router";
+import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { StyleSheet, View } from "react-native";
+import Animated, { FadeInDown } from "react-native-reanimated";
 import Toast from "react-native-toast-message";
+import AppContainer from "@/components/index/AppContainer";
+import ThemedRefreshControl from "@/components/theme/ThemedRefreshControl";
+import TodaysWordSection from "@/components/index/TodaysWordSection";
+import HomeHeader from "@/components/home/HomeHeader";
+import TodayHero from "@/components/home/TodayHero";
+import WeekStrip from "@/components/home/WeekStrip";
+import NextAchievementCard from "@/components/home/NextAchievementCard";
+import QuickActions from "@/components/home/QuickActions";
+import { useAppContext } from "@/context/AppContext";
+import { useWeekActivity } from "@/hooks/useWeekActivity";
+import { useAchievements } from "@/hooks/useAchievements";
+
+/** Cards slide in one after another. */
+function Appear({ index, children }: { index: number; children: ReactNode }) {
+  return <Animated.View entering={FadeInDown.delay(index * 70).duration(380)}>{children}</Animated.View>;
+}
 
 export default function HomeScreen() {
-  const colors = useThemeColors();
-  const router = useRouter();
-  const { refreshUserData } = useAppContext()
-  const lastPlayedMode = useUserDataStore(data => data.lastPlayedMode)
-  const [refreshing, setRefreshing] = useState(false)
+  const { refreshUserData } = useAppContext();
+  const week = useWeekActivity();
+  const achievements = useAchievements();
+  const [refreshing, setRefreshing] = useState(false);
 
   const refresh = useCallback(async () => {
-    setRefreshing(true)
+    setRefreshing(true);
     try {
-      await refreshUserData()
+      await refreshUserData();
+      week.reload();
+      achievements.reload();
     } catch (error) {
-      console.error("Could not refresh user data:", error)
-      Toast.show({ type: "error", text1: "Could not load your progress", text2: "Pull down to try again.", visibilityTime: 3000 })
+      console.error("Could not refresh user data:", error);
+      Toast.show({ type: "error", text1: "Could not load your progress", text2: "Pull down to try again.", visibilityTime: 3000 });
     } finally {
-      setRefreshing(false)
+      setRefreshing(false);
     }
-  }, [refreshUserData])
+  }, [refreshUserData, week, achievements]);
 
+  // Load fresh progress once when the screen opens. (refreshUserData is a new function on every
+  // render, so it can't be an effect dependency without loading in a loop.)
+  const refreshRef = useRef(refreshUserData);
   useEffect(() => {
-    // noinspection JSIgnoredPromiseFromCall
-    refresh()
+    refreshRef.current = refreshUserData;
+  }, [refreshUserData]);
+  useEffect(() => {
+    refreshRef.current().catch(error => console.error("Could not load user data:", error));
   }, []);
 
-  function continueLearning() {
-    switch (lastPlayedMode) {
-      case "SPEED_TEST":
-        router.push("/(app)/modes/speed-mode-lobby")
-        break;
-
-      case "LEARNING":
-        router.push("/(app)/modes/learning-mode-lobby")
-        break;
-
-      default:
-        router.push("/(app)/tabs/mode-selector")
-        break;
-    }
-  }
-
   return (
-    <AppContainer
-      refreshControl={
-        <ThemedRefreshControl refreshing={refreshing} onRefresh={refresh}/>
-      }
-    >
-      <ThemedText type={"title"}>Welcome back!</ThemedText>
-      <ThemedText type={"default"} colorKey={"text_secondary"}>
-        Keep up your streak and learn more today.
-      </ThemedText>
+    <AppContainer refreshControl={<ThemedRefreshControl refreshing={refreshing} onRefresh={() => void refresh()}/>}>
       <View style={styles.container}>
-        <ProfileSection/>
-        <View style={styles.row}>
-          <StreakSection/>
-          <GoalSection/>
-        </View>
-        <ReviewsDueSection/>
-        <TodaysWordSection/>
-        <TouchableOpacity style={[styles.continueButton, { backgroundColor: colors.accent_blue }]} activeOpacity={0.8}
-                          onPress={continueLearning}>
-          <FontAwesome name={"play"} size={18} color={colors.background_blue_2}/>
-          <Text style={[{ color: colors.background_blue_2 }, styles.continueButtonText]}>
-            {lastPlayedMode ? `Continue Learning` : "Start Learning"}
-          </Text>
-        </TouchableOpacity>
+        <Appear index={0}><HomeHeader/></Appear>
+        <Appear index={1}><TodayHero/></Appear>
+        <Appear index={2}><WeekStrip days={week.days}/></Appear>
+        {achievements.data && (
+          <Appear index={3}><NextAchievementCard achievements={achievements.data.achievements}/></Appear>
+        )}
+        <Appear index={4}><TodaysWordSection/></Appear>
+        <Appear index={5}><QuickActions/></Appear>
       </View>
     </AppContainer>
   );
@@ -87,22 +67,6 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   container: {
-    gap: 10,
-    marginTop: 20
+    gap: 14,
   },
-  row: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  continueButton: {
-    padding: 20,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-    flexDirection: "row",
-    gap: 10,
-  },
-  continueButtonText: {
-    fontSize: 18,
-  },
-})
+});
