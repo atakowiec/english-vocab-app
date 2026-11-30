@@ -5,6 +5,7 @@ import { UserDataService } from './user-data.service';
 import { User } from '../user/user.entity';
 import LearnEntry from '../learn-status/entity/learn-entry.entity';
 import DailyActivity from '../learn-status/entity/daily-activity.entity';
+import { AchievementsService } from '../achievements/achievements.service';
 import { LearningProgressService } from '../learn-status/learning-progress.service';
 import { addDays, localDay } from '../utils/timezone.util';
 
@@ -59,6 +60,7 @@ describe('UserDataService', () => {
         { provide: getRepositoryToken(User), useValue: userRepoMock },
         { provide: getRepositoryToken(LearnEntry), useValue: entryRepoMock },
         { provide: getRepositoryToken(DailyActivity), useValue: { find: jest.fn() } },
+        { provide: AchievementsService, useValue: { sync: jest.fn(), unseen: jest.fn().mockResolvedValue([]) } },
         {
           provide: LearningProgressService,
           useValue: {

@@ -36,5 +36,6 @@ export const useUserDataStore = create<UserDataStore>(set => ({
     mastered: 0
   },
   lastPlayedMode: null,
+  newAchievements: [],
   set
 }))

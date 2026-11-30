@@ -129,6 +129,11 @@ export function longestStreak(days: ActivityDay[]): number {
   return longest;
 }
 
+/** The hour (0–23) the wall clock in `timeZone` shows at `date`. */
+export function localHour(date: Date, timeZone: string): number {
+  return wallClock(date, timeZone).hour;
+}
+
 /** The local calendar day of `date` in `timeZone`, as "YYYY-MM-DD". */
 export function localDay(date: Date, timeZone: string): string {
   const { year, month, day } = wallClock(date, timeZone);

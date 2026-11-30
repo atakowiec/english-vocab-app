@@ -1,0 +1,32 @@
+fragment AchievementFields on AchievementDto {
+    id
+    trackId
+    trackName
+    tier
+    tierName
+    title
+    description
+    icon
+    xp
+    threshold
+    progress
+    unit
+    unlocked
+    unlockedAt
+    secret
+}
+
+query Achievements {
+    achievements {
+        unlocked
+        total
+        xpEarned
+        achievements {
+            ...AchievementFields
+        }
+    }
+}
+
+mutation MarkAchievementsSeen($ids: [String!]!) {
+    markAchievementsSeen(ids: $ids)
+}

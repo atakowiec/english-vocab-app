@@ -42,6 +42,10 @@ export class User {
   @Column({ type: 'varchar', length: 10, nullable: true })
   streakFreezeEarnedOn: string | null;
 
+  /** Most Speed Test answers right in a row, ever (the Lightning achievements). */
+  @Column({ default: 0 })
+  bestSpeedStreak: number;
+
   /** Part of every token; bumped when the password changes, which signs out all other devices. */
   @Column({ default: 0 })
   tokenVersion: number;

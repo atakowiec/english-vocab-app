@@ -4,6 +4,7 @@ import ExpDataDto from './exp-data.dto';
 import LearningStatsDto from './learning-stats.dto';
 import LearningProgressDto from '../../learn-status/dto/learning-progress.dto';
 import { LearningMode } from '../../app.types';
+import { AchievementDto } from '../../achievements/dto/achievement.dto';
 
 /**
  * A class that holds all the information about logged-in user
@@ -43,4 +44,8 @@ export default class UserDataDto {
 
   @Field(() => LearningProgressDto)
   learningProgress: LearningProgressDto;
+
+  /** Achievements unlocked since the app last showed them (to celebrate, then mark as seen). */
+  @Field(() => [AchievementDto])
+  newAchievements: AchievementDto[];
 }

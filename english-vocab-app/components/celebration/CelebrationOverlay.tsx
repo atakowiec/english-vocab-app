@@ -10,6 +10,7 @@ import { useUserDataStore } from "@/hooks/store/userDataStore";
 import { usePreferences } from "@/context/PreferencesContext";
 import { DAILY_GOAL_PREFERENCE_KEY, toDailyGoal } from "@/constants/dailyGoal";
 import { haptics } from "@/utils/haptics";
+import { useOverlayStore } from "@/hooks/store/overlayStore";
 
 const CELEBRATED_PREFERENCE_KEY = "goal-celebrated-on";
 
@@ -39,6 +40,11 @@ export default function CelebrationOverlay() {
   const dailyGoal = toDailyGoal(getPreference(DAILY_GOAL_PREFERENCE_KEY));
   const celebratedOn = getPreference<string | null>(CELEBRATED_PREFERENCE_KEY, null);
   const [celebration, setCelebration] = useState<Celebration | null>(null);
+  const setCelebrating = useOverlayStore(store => store.setCelebrating);
+
+  useEffect(() => {
+    setCelebrating(!!celebration);
+  }, [celebration, setCelebrating]);
   // Values from the previous update; celebrate only a change seen while the app is open.
   const previous = useRef<{ learnedToday: number; level: number } | null>(null);
 

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { ScoredAnswer } from '../learn-status/dto/given-answer.input';
 import { User } from '../user/user.entity';
@@ -12,12 +12,16 @@ import { LearningProgressService } from '../learn-status/learning-progress.servi
 import UserDataDto from '../user/dto/user-data.dto';
 import { addDays, localDay, longestStreak, periodStarts, safeTimezone, streakFromDays } from '../utils/timezone.util';
 import { ActivityCalendarDto } from '../user/dto/activity-calendar.dto';
+import { levelFromExp } from '../user/level.util';
 import { applyStreakFreezes } from '../learn-status/streak-freeze';
+import { AchievementsService } from '../achievements/achievements.service';
 import LearningStatsDto from '../user/dto/learning-stats.dto';
 import DailyActivity from '../learn-status/entity/daily-activity.entity';
 
 @Injectable()
 export class UserDataService {
+  private readonly logger = new Logger(UserDataService.name);
+
   constructor(
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
@@ -26,6 +30,7 @@ export class UserDataService {
     @InjectRepository(DailyActivity)
     private readonly dailyActivityRepository: Repository<DailyActivity>,
     private readonly learningProgressService: LearningProgressService,
+    private readonly achievementsService: AchievementsService,
   ) {
     // empty
   }
@@ -52,6 +57,10 @@ export class UserDataService {
     await this.dailyActivityRepository.manager.transaction((manager) =>
       applyStreakFreezes(manager, user.id, safeTimezone(user.timezone)),
     );
+    // Unlock anything newly earned first: its XP belongs in the level below.
+    await this.achievementsService
+      .sync(user.id)
+      .catch((error: Error) => this.logger.error(`Could not sync achievements of user ${user.id}`, error));
 
     const [
       { streak, playedToday, lastFrozenDay },
@@ -59,27 +68,30 @@ export class UserDataService {
       learningStats,
       speedModeProgress,
       learningProgress,
-      freezes,
+      freshUser,
+      newAchievements,
     ] = await Promise.all([
       this.getStreakInfo(user),
       this.getLastPlayedMode(user),
       this.getLearningStats(user),
       this.getUserProgress(LearningSubMode.SPEED_TEST, user),
       this.learningProgressService.getLearningProgress(user),
-      this.userRepository.findOne({ where: { id: user.id }, select: { id: true, streakFreezes: true } }),
+      this.userRepository.findOne({ where: { id: user.id }, select: { id: true, streakFreezes: true, exp: true } }),
+      this.achievementsService.unseen(user.id),
     ]);
 
     return {
       userId: user.id,
       streak,
       playedToday,
-      streakFreezes: freezes?.streakFreezes ?? 0,
+      streakFreezes: freshUser?.streakFreezes ?? 0,
       lastFrozenDay,
       lastPlayedMode,
       learningStats,
       speedModeProgress,
       learningProgress,
-      expData: this.getExpData(user.exp),
+      expData: this.getExpData(freshUser?.exp ?? user.exp),
+      newAchievements,
     };
   }
 
@@ -177,21 +189,7 @@ export class UserDataService {
   }
 
   getExpData(exp: number): ExpDataDto {
-    let level = 1;
-    let requiredExp = 10;
-    let currentExp = exp;
-
-    while (currentExp >= requiredExp) {
-      level++;
-      currentExp -= requiredExp;
-      requiredExp = Math.floor(requiredExp * 1.2);
-    }
-
-    return {
-      level,
-      currentExp,
-      requiredExp,
-    };
+    return levelFromExp(exp);
   }
 
   async getUserProgress(learnMode: LearningSubMode, user: User): Promise<ModeProgressDto> {

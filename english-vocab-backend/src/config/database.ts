@@ -9,6 +9,7 @@ import LearningSession from '../learn-status/entity/learning-session.entity';
 import WordProgress from '../learn-status/entity/word-progress.entity';
 import { WordReport } from '../words/dto/word-report.entity';
 import DailyActivity from '../learn-status/entity/daily-activity.entity';
+import UserAchievement from '../achievements/user-achievement.entity';
 
 /** Every entity, in one place for the app and the migration CLI. */
 export const ENTITIES = [
@@ -20,6 +21,7 @@ export const ENTITIES = [
   WordProgress,
   WordReport,
   DailyActivity,
+  UserAchievement,
 ];
 
 export type DbEnv = {

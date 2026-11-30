@@ -131,6 +131,31 @@ type LearningProgressDto {
   mastered: Int!
 }
 
+type AchievementDto {
+  id: String!
+  trackId: String
+  trackName: String
+  tier: Int
+  tierName: String
+  title: String!
+  description: String!
+  icon: String!
+  xp: Int!
+  threshold: Int
+  progress: Int!
+  unit: String
+  unlocked: Boolean!
+  unlockedAt: DateTime
+  secret: Boolean!
+}
+
+type AchievementsDto {
+  achievements: [AchievementDto!]!
+  unlocked: Int!
+  total: Int!
+  xpEarned: Int!
+}
+
 type UserDataDto {
   userId: Int!
   streak: Int!
@@ -142,6 +167,7 @@ type UserDataDto {
   expData: ExpDataDto!
   speedModeProgress: ModeProgressDto!
   learningProgress: LearningProgressDto!
+  newAchievements: [AchievementDto!]!
 }
 
 type ActivityDayDto {
@@ -164,6 +190,7 @@ type Query {
   myWords(filter: WordListFilter! = ALL, search: String, offset: Int! = 0, limit: Int! = 30): MyWordsDto!
   getUserData: UserDataDto!
   activityCalendar(days: Int! = 371): ActivityCalendarDto!
+  achievements: AchievementsDto!
 }
 
 enum LearningMode {
@@ -193,6 +220,7 @@ type Mutation {
   endSession(sessionId: Int!): SessionSummaryDto!
   markWordKnown(sessionId: Int!, wordId: Int!): Boolean!
   saveAnswers(sessionId: Int!, answers: [GivenAnswerInput!]!): Boolean!
+  markAchievementsSeen(ids: [String!]!): Boolean!
 }
 
 input RegisterInput {

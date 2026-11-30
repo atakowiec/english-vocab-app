@@ -9,6 +9,7 @@ import { WordsModule } from './words/words.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { LearningModule } from './learn-status/learning.module';
 import { UserDataModule } from './user-data/user-data.module';
+import { AchievementsModule } from './achievements/achievements.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { Request, Response } from 'express';
@@ -55,6 +56,7 @@ import { DatabaseTimezoneCheck } from './config/database-timezone.check';
     WordsModule,
     LearningModule,
     UserDataModule,
+    AchievementsModule,
   ],
   controllers: [],
   providers: [DatabaseTimezoneCheck],

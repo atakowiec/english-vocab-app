@@ -4,6 +4,7 @@ import LoadingModal from "@/components/LoadingModal";
 import {useReminders} from "@/hooks/useReminders";
 import CelebrationOverlay from "@/components/celebration/CelebrationOverlay";
 import OfflineBanner from "@/components/OfflineBanner";
+import AchievementUnlockOverlay from "@/components/achievements/AchievementUnlockOverlay";
 import {useOutboxSync} from "@/hooks/useOutboxSync";
 import {useFreezeToast} from "@/hooks/useFreezeToast";
 
@@ -32,6 +33,7 @@ export default function AppContextProvider({children}: { children: ReactNode }) 
       {children}
       {loadingVisible && <LoadingModal/>}
       <CelebrationOverlay/>
+      <AchievementUnlockOverlay/>
       <OfflineBanner/>
     </AppContext.Provider>
   )

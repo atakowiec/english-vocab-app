@@ -10,6 +10,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import ActivityCalendar from "@/components/profile/ActivityCalendar";
 import StreakFreezeCard from "@/components/profile/StreakFreezeCard";
+import AchievementsCard from "@/components/profile/AchievementsCard";
 
 function StatTile({ icon, color, value, label }: {
   icon: keyof typeof Ionicons.glyphMap
@@ -92,6 +93,7 @@ export default function ProfileScreen() {
           <StatTile icon="timer-outline" color={colors.green} value={speedAccuracy} label="speed accuracy"/>
         </View>
 
+        <AchievementsCard/>
         <StreakFreezeCard/>
         <ActivityCalendar/>
       </View>

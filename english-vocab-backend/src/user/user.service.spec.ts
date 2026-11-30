@@ -45,6 +45,7 @@ describe('UserService', () => {
       timezone: 'Europe/Warsaw',
       streakFreezes: 0,
       streakFreezeEarnedOn: null,
+      bestSpeedStreak: 0,
       tokenVersion: 0,
       passwordResetHash: null,
       passwordResetExpiresAt: null,
