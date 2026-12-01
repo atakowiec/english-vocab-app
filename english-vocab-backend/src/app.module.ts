@@ -29,7 +29,9 @@ import { DatabaseTimezoneCheck } from './config/database-timezone.check';
       inject: [ConfigService],
       useFactory: (config: ConfigService<AppEnv, true>) => ({
         path: '/graphql',
-        autoSchemaFile: 'src/schema.gql',
+        // Development writes the schema to src/schema.gql (the app's codegen reads it); production
+        // only builds it in memory (the image has no src/ and runs as a non-root user).
+        autoSchemaFile: config.get('NODE_ENV', { infer: true }) === 'production' ? true : 'src/schema.gql',
         // Expose req/res so guards (auth, throttling) can work with GraphQL requests.
         context: ({ req, res }: { req: Request; res: Response }) => ({ req, res }),
         introspection: config.get('NODE_ENV', { infer: true }) !== 'production',

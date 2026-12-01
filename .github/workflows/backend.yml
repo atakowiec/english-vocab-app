@@ -1,0 +1,62 @@
+# Backend CI: on every push to master that touches the backend, run the tests and, if they pass,
+# build the production image and publish it to GitHub Container Registry. The server (see
+# DEPLOY.md) picks up the new image by itself (Watchtower).
+name: Backend
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "english-vocab-backend/**"
+      - ".github/workflows/backend.yml"
+  workflow_dispatch:
+
+env:
+  IMAGE: ghcr.io/atakowiec/english-vocab-backend
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: english-vocab-backend
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: english-vocab-backend/package-lock.json
+      - run: npm ci
+      - name: Type-check
+        run: npx tsc --noEmit -p tsconfig.json
+      - name: Tests
+        run: npm test
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: english-vocab-backend
+          # Mikrus runs on x86-64.
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

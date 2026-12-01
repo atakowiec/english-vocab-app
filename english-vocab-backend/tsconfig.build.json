@@ -1,4 +1,9 @@
 {
   "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // Output always lands in dist/src/… (what the npm scripts, migrations and Dockerfile expect),
+    // also when only src/ is compiled, as in the Docker build.
+    "rootDir": "."
+  },
   "exclude": ["node_modules", "test", "dist", "**/*spec.ts"]
 }
