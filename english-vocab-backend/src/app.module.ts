@@ -16,6 +16,8 @@ import { Request, Response } from 'express';
 import { AppEnv, validateEnv } from './config/env.validation';
 import { buildDataSourceOptions } from './config/database';
 import { DatabaseTimezoneCheck } from './config/database-timezone.check';
+import { maxRootFields } from './config/graphql-limits';
+import { clientIpTracker } from './auth/client-ip';
 
 @Module({
   imports: [
@@ -35,6 +37,8 @@ import { DatabaseTimezoneCheck } from './config/database-timezone.check';
         // Expose req/res so guards (auth, throttling) can work with GraphQL requests.
         context: ({ req, res }: { req: Request; res: Response }) => ({ req, res }),
         introspection: config.get('NODE_ENV', { infer: true }) !== 'production',
+        // At most a few top-level fields per request: no repeating a field thousands of times.
+        validationRules: [maxRootFields()],
       }),
     }),
     TypeOrmModule.forRootAsync({
@@ -50,7 +54,13 @@ import { DatabaseTimezoneCheck } from './config/database-timezone.check';
         }),
     }),
     // Default limit for routes that opt into throttling; individual resolvers override it with @Throttle.
-    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 60 }]),
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<AppEnv, true>) => ({
+        throttlers: [{ name: 'default', ttl: 60_000, limit: 60 }],
+        getTracker: clientIpTracker(config.get('TRUST_CLOUDFLARE_IP', { infer: true })),
+      }),
+    }),
     EventEmitterModule.forRoot({ global: true }),
     UserModule,
     AuthModule,

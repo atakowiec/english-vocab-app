@@ -95,10 +95,14 @@ export class WordsService {
     return await this.repository.find();
   }
 
+  /** The word of the day is the same for everyone, so it is looked up once per day. */
+  private wordOfTheDay: { day: number; word: WordEntity } | null = null;
+
   async getWordOfTheDay() {
     const now = new Date();
     const localMillis = now.getTime() - now.getTimezoneOffset() * 60_000;
     const dayOfTheCentury = Math.floor(localMillis / 86_400_000) * 69;
+    if (this.wordOfTheDay?.day === dayOfTheCentury) return this.wordOfTheDay.word;
 
     const all = await this.repository.count({ where: { banned: false } });
     if (!all) throw new NotFoundException('No words in the database');
@@ -115,6 +119,7 @@ export class WordsService {
       throw new NotFoundException('No words in the database');
     }
 
+    this.wordOfTheDay = { day: dayOfTheCentury, word };
     return word;
   }
 

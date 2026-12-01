@@ -5,6 +5,8 @@ import { UseGuards } from '@nestjs/common';
 import { GqlAuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { User } from '../user/user.entity';
+import { Throttle } from '@nestjs/throttler';
+import { GqlThrottlerGuard } from '../auth/gql-throttler.guard';
 
 @Resolver()
 export class WordsResolver {
@@ -12,7 +14,10 @@ export class WordsResolver {
     // empty
   }
 
+  /** Public (no login needed), so it is rate limited per client. */
   @Query(() => WordEntity)
+  @UseGuards(GqlThrottlerGuard)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   async wordOfTheDay(): Promise<WordEntity> {
     return await this.wordsService.getWordOfTheDay();
   }

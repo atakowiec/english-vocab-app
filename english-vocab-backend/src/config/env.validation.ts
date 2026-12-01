@@ -24,6 +24,12 @@ export type AppEnv = {
   WORDNIK_API_KEY?: string;
 
   /**
+   * Take the client IP for rate limits from Cloudflare's CF-Connecting-IP header. Only when every
+   * request comes through Cloudflare (Tunnel); otherwise anyone could fake the header.
+   */
+  TRUST_CLOUDFLARE_IP: boolean;
+
+  /**
    * Outgoing email (password reset codes). When SMTP_HOST is empty no email is sent; outside
    * production the code is written to the log instead, so the flow can be tested locally.
    */
@@ -106,6 +112,7 @@ export function validateEnv(raw: Record<string, unknown>): AppEnv {
       .map((origin) => origin.trim())
       .filter(Boolean),
     WORDNIK_API_KEY: str('WORDNIK_API_KEY', ''),
+    TRUST_CLOUDFLARE_IP: str('TRUST_CLOUDFLARE_IP', 'false').toLowerCase() === 'true',
     SMTP_HOST: smtpHost,
     SMTP_PORT: smtpPort,
     SMTP_SECURE: str('SMTP_SECURE', smtpPort === 465 ? 'true' : 'false').toLowerCase() === 'true',

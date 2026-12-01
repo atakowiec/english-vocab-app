@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { WordsResolver } from './words.resolver';
 import { WordsService } from './words.service';
+import { GqlThrottlerGuard } from '../auth/gql-throttler.guard';
 
 describe('WordsResolver', () => {
   let resolver: WordsResolver;
@@ -16,7 +17,11 @@ describe('WordsResolver', () => {
         WordsResolver,
         { provide: WordsService, useValue: wordsService },
       ],
-    }).compile();
+    })
+      // Rate limiting has its own tests; here the guard just lets requests through.
+      .overrideGuard(GqlThrottlerGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     resolver = module.get<WordsResolver>(WordsResolver);
   });
