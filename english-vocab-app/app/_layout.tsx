@@ -17,6 +17,9 @@ import { useEffect, useState } from "react";
 import createApolloClient from "@/utils/createApolloClient";
 import { useAppUpdates } from "@/hooks/useAppUpdates";
 
+// Shown instead of anything that crashes outside the signed-in app (startup, login, register).
+export { default as ErrorBoundary } from "@/components/ErrorScreen";
+
 export default function RootLayout() {
   const colorScheme = useColorScheme()
   const [client, setClient] = useState<ApolloClient | null>(null)
