@@ -15,11 +15,13 @@ import { toastConfig } from "@/constants/toastConfig";
 import { PreferencesProvider } from "@/context/PreferencesContext";
 import { useEffect, useState } from "react";
 import createApolloClient from "@/utils/createApolloClient";
+import { useAppUpdates } from "@/hooks/useAppUpdates";
 
 export default function RootLayout() {
   const colorScheme = useColorScheme()
   const [client, setClient] = useState<ApolloClient | null>(null)
   const colors = useThemeColors()
+  useAppUpdates()
 
   useEffect(() => {
     async function init() {

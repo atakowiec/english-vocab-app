@@ -9,15 +9,13 @@
       "android": {
         "buildType": "apk"
       },
-      "env": {
-        "EXPO_PUBLIC_API_URL": "http://192.168.0.32:3000/graphql"
-      }
+      "channel": "preview",
+      "environment": "preview"
     },
     "production": {
       "autoIncrement": true,
-      "env": {
-        "EXPO_PUBLIC_API_URL": "https://REPLACE-WITH-YOUR-DOMAIN/graphql"
-      }
+      "channel": "production",
+      "environment": "production"
     }
   }
 }

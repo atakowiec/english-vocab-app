@@ -59,6 +59,14 @@
         "projectId": "5a895361-b7a5-4bb9-98c0-0ac3f78ab274"
       }
     },
-    "owner": "atakowiec"
+    "owner": "atakowiec",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/5a895361-b7a5-4bb9-98c0-0ac3f78ab274",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    }
   }
 }
