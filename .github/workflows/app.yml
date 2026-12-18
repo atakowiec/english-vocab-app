@@ -76,7 +76,9 @@ jobs:
         env:
           MESSAGE: ${{ github.event.head_commit.message || format('Manual run {0}', github.run_number) }}
         # First line of the commit message, as the update's description in the EAS dashboard.
-        run: eas update --channel preview --environment preview --non-interactive --message "$(printf '%s' "$MESSAGE" | head -n 1)"
+        # Android only: that's the only platform the app is built for, and the default ("all")
+        # also exports the web version, whose static rendering fails in CI.
+        run: eas update --platform android --channel preview --environment preview --non-interactive --message "$(printf '%s' "$MESSAGE" | head -n 1)"
 
   build:
     needs: check

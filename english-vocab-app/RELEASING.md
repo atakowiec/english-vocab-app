@@ -19,7 +19,7 @@ Change it (no reinstall needed, it goes out with the next update):
 
 ```sh
 eas env:set --name EXPO_PUBLIC_API_URL --value http://192.168.0.32:3000/graphql --environment preview --visibility plaintext --force
-eas update --channel preview --environment preview --message "New backend address"
+eas update --platform android --channel preview --environment preview --message "New backend address"
 ```
 
 An `http://` address makes the build allow plain HTTP (needed for a backend on the home network);
@@ -28,7 +28,7 @@ an `https://` address doesn't (see `app.config.js`).
 ## Updating the installed app (no reinstall)
 
 ```sh
-eas update --channel preview --environment preview --message "What changed"
+eas update --platform android --channel preview --environment preview --message "What changed"
 ```
 
 The app checks on start and when it comes back to the foreground, downloads the update and shows
