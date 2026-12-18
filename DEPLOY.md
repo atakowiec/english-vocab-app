@@ -42,24 +42,27 @@ Then **Public hostnames > Add a public hostname**:
 | Domain | your domain |
 | Service | `HTTP` · `backend:3000` |
 
-## 4. Start it (once)
+## 4. Deploy (one command)
 
-On the server:
+From the repository root on your PC (Git Bash on Windows, or any macOS / Linux terminal), with the
+SSH user, host and port from the Mikrus email:
 
 ```sh
-mkdir -p ~/english-vocab && cd ~/english-vocab
-# Copy these files from the repository's deploy/ folder (scp, or paste them with an editor):
-#   docker-compose.yml  .env.example  update.sh  backup.sh
-cp .env.example .env
-nano .env        # fill in the passwords, the two JWT secrets and TUNNEL_TOKEN
-chmod 600 .env && chmod +x update.sh backup.sh
-
-docker compose up -d
-docker compose logs -f backend   # wait for "Nest application successfully started", then Ctrl+C
-
-# Load the 14,000 words (once; safe to repeat):
-docker compose exec backend node dist/src/seeds/seed-words.js
+deploy/deploy.sh root@<host> <ssh-port>
 ```
+
+It copies `deploy/` (compose file, `.env.example` and the scripts) to `~/english-vocab` on the
+server and runs `install.sh` there, which:
+
+1. creates `.env` with generated database passwords and JWT secrets and asks you to paste the
+   Cloudflare Tunnel token from step 3 (an existing `.env` is kept, so re-running is safe);
+2. pulls the images and starts MySQL, the API and `cloudflared`;
+3. waits until the API is healthy: on the first start it creates the database, runs the migrations
+   and loads the 14,000 words (a few minutes on Mikrus);
+4. adds two cron jobs: an update check every 5 minutes and a database backup at 03:30.
+
+Optional settings (SMTP for password reset emails, the scraper key) go into `~/english-vocab/.env`
+on the server; apply them with `docker compose up -d`.
 
 Check from anywhere:
 
@@ -68,9 +71,21 @@ curl -s https://api.example.com/graphql -H 'content-type: application/json' -d '
 # {"data":{"hello":"Hello from GraphQL!"}}
 ```
 
-## 5. Automatic updates and backups (once)
+Run `deploy/deploy.sh` again whenever something in `deploy/` changes. New backend versions don't need
+it: they arrive by themselves (step 5).
 
-`crontab -e` and add:
+<details>
+<summary>Without the script</summary>
+
+Copy `docker-compose.yml`, `.env.example`, `install.sh`, `update.sh` and `backup.sh` to
+`~/english-vocab` (scp, or paste them in an editor) and run `./install.sh` there. Or do it all by
+hand: `cp .env.example .env`, fill in every password, secret and `TUNNEL_TOKEN`, `docker compose up -d`,
+and add the cron lines from step 5.
+</details>
+
+## 5. Automatic updates and backups
+
+`install.sh` sets these up; for reference, the cron lines (`crontab -l`) are:
 
 ```
 */5 * * * * ~/english-vocab/update.sh >> ~/english-vocab/update.log 2>&1
@@ -118,4 +133,34 @@ docker compose restart backend
 | Restart everything | `docker compose restart` |
 | Restore a backup | `gunzip -c backups/db-….sql.gz \| docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot'` |
 | Database shell | `docker compose exec mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot english_vocab_app'` |
-| Roll back the API | set `image: ghcr.io/atakowiec/english-vocab-backend:<commit sha>` in `docker-compose.yml`, `docker compose up -d backend` |
+| Roll back the API | set `BACKEND_IMAGE=ghcr.io/atakowiec/english-vocab-backend:<commit sha>` in `.env`, `docker compose up -d backend` (empty it again to follow `latest`) |
+
+## The image
+
+`english-vocab-backend/Dockerfile` builds the production image: Node 22, production dependencies
+only, no Chromium for the scraper, running as a non-root user. On every start
+(`docker-entrypoint.sh`) it:
+
+1. runs pending migrations (`RUN_MIGRATIONS=false` turns this off);
+2. loads `seeds/words.json.gz` if the database has no words yet (`SEED_WORDS=if-empty`, the
+   default; `always` upserts it on every start, `false` never);
+3. starts the API on port 3000.
+
+The image's healthcheck asks the API a tiny GraphQL query, so `docker compose ps` shows
+`healthy` once it really answers.
+
+## Running the whole backend locally in Docker
+
+Normally you run the API with `npm run start:dev`. To run it exactly as in production instead, from
+the repository root:
+
+```sh
+docker compose --profile backend up -d --build
+```
+
+This builds the image from your checkout and starts it next to the local MySQL on
+`http://localhost:3000/graphql` (the same address as `start:dev`, so stop that first). It reads
+`english-vocab-backend/.env`, with the database host switched to the `mysql` container. It runs
+in production mode, so GraphQL introspection is off and password reset codes are not printed to the
+log. Stop it with `docker compose --profile backend stop backend`.
+

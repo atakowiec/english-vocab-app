@@ -22,6 +22,31 @@ services:
       retries: 20
       start_period: 20s
 
+  # The API built from this checkout, in the same container setup as production. Off by default
+  # (you normally run it with `npm run start:dev`); start everything with:
+  #   docker compose --profile backend up -d --build
+  # Reads english-vocab-backend/.env; its DB_USERNAME / DB_PASSWORD must match MYSQL_USER /
+  # MYSQL_PASSWORD above. Migrations and the first word seed run on start.
+  backend:
+    profiles: [backend]
+    build: ./english-vocab-backend
+    image: english-vocab-backend:local
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    env_file: ./english-vocab-backend/.env
+    environment:
+      # The image has no src/, so it must run in production mode (development writes src/schema.gql).
+      NODE_ENV: production
+      PORT: 3000
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_SYNCHRONIZE: "false"
+    ports:
+      # Same port as `npm run start:dev`, so the app's local API address keeps working.
+      - "127.0.0.1:3000:3000"
+
   phpmyadmin:
     image: phpmyadmin:5.2
     restart: unless-stopped

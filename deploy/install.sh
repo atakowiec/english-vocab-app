@@ -1,0 +1,112 @@
+#!/bin/sh
+# Sets up or updates the stack on the server. Safe to run again.
+#   1. creates .env from .env.example with generated passwords and JWT secrets (an existing .env
+#      is kept; only empty secrets are filled in) and asks for the Cloudflare Tunnel token
+#   2. pulls the images and starts MySQL, the API and cloudflared
+#   3. waits until the API is healthy (migrations done, words loaded on the first start)
+#   4. installs the cron jobs for automatic updates and nightly backups
+# Normally started by deploy.sh from your PC; it can also be run by hand on the server.
+# Non-interactive: TUNNEL_TOKEN=… ./install.sh    Skip cron: SKIP_CRON=1 ./install.sh
+set -eu
+cd "$(dirname "$0")"
+here=$(pwd)
+
+fail() { echo "✗ $*" >&2; exit 1; }
+step() { echo "→ $*"; }
+
+command -v docker >/dev/null 2>&1 || fail "Docker is not installed (see DEPLOY.md, step 2)."
+docker compose version >/dev/null 2>&1 || fail "The Docker Compose plugin is missing (docker compose version)."
+
+# Random [A-Za-z0-9] string: safe in .env, URLs and shell, no escaping needed.
+secret() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 48; }
+
+# Sets KEY in .env, but only if it is still empty there.
+fill() {
+  awk -v k="$1" -v v="$2" 'BEGIN { FS = OFS = "=" } $1 == k && $2 == "" { print k "=" v; next } { print }' .env >.env.tmp
+  cat .env.tmp >.env && rm -f .env.tmp
+}
+
+value_of() { grep -E "^$1=" .env | head -n 1 | cut -d= -f2-; }
+
+# --- 1. .env -------------------------------------------------------------------------------------
+if [ ! -f .env ]; then
+  step "Creating .env with new passwords and secrets"
+  cp .env.example .env
+else
+  step "Keeping the existing .env"
+fi
+chmod 600 .env
+for key in MYSQL_ROOT_PASSWORD DB_PASSWORD JWT_ACCESS_SECRET JWT_REFRESH_SECRET; do
+  fill "$key" "$(secret)"
+done
+
+if [ -z "$(value_of TUNNEL_TOKEN)" ]; then
+  token=${TUNNEL_TOKEN:-}
+  if [ -z "$token" ] && [ -t 0 ]; then
+    echo "Paste the Cloudflare Tunnel token (Zero Trust > Networks > Tunnels > your tunnel; the long"
+    printf "string after --token in the install command): "
+    read -r token
+  fi
+  [ -n "$token" ] || fail "TUNNEL_TOKEN is empty. Run again and paste it, or put it in $here/.env."
+  fill TUNNEL_TOKEN "$token"
+fi
+# From here on .env is the only source: compose prefers shell variables over .env, so a TUNNEL_TOKEN
+# given on the command line (even an empty one) must not override the saved value.
+unset TUNNEL_TOKEN
+
+chmod +x update.sh backup.sh
+
+# --- 2. start ------------------------------------------------------------------------------------
+step "Pulling images"
+# A failed pull is only a warning: an image that is already on the server is used as it is.
+docker compose pull --quiet --ignore-pull-failures ||
+  echo "! Could not pull every image. If the repository is private, log in first: docker login ghcr.io -u <user>"
+# cloudflared starts only once the API is healthy, so this waits for the first start: database setup
+# and loading 14,000 words, up to a few minutes on a small server.
+step "Starting MySQL, the API and cloudflared (the first start takes a few minutes)"
+docker compose up -d --remove-orphans || {
+  docker compose logs --tail 40 backend
+  fail "The stack did not start (log above). Missing image? A private repository needs: docker login ghcr.io -u <user>"
+}
+
+# --- 3. make sure the API is healthy -------------------------------------------------------------
+container=$(docker compose ps -q backend)
+waited=0
+while :; do
+  status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container" 2>/dev/null || echo missing)
+  case "$status" in
+    healthy) break ;;
+    unhealthy | exited | dead | missing)
+      docker compose logs --tail 40 backend
+      fail "The API did not start (status: $status). The log is above." ;;
+  esac
+  [ "$waited" -lt 600 ] || { docker compose logs --tail 40 backend; fail "The API is still not healthy after 10 minutes."; }
+  sleep 5
+  waited=$((waited + 5))
+done
+echo "✓ API is up"
+
+# --- 4. cron -------------------------------------------------------------------------------------
+if [ "${SKIP_CRON:-}" = "1" ]; then
+  step "Skipping cron (SKIP_CRON=1)"
+elif command -v crontab >/dev/null 2>&1; then
+  current=$(crontab -l 2>/dev/null || true)
+  updated=$current
+  add_job() { printf '%s\n' "$current" | grep -Fq "$2" || updated=$(printf '%s\n%s' "$updated" "$1"); }
+  add_job "*/5 * * * * $here/update.sh >> $here/update.log 2>&1" "$here/update.sh"
+  add_job "30 3 * * * $here/backup.sh >> $here/backup.log 2>&1" "$here/backup.sh"
+  if [ "$updated" != "$current" ]; then
+    printf '%s\n' "$updated" | sed '/^$/d' | crontab -
+    echo "✓ Cron jobs installed: update check every 5 minutes, backup at 03:30"
+  else
+    echo "✓ Cron jobs already there"
+  fi
+else
+  echo "! crontab not found: automatic updates and backups are not scheduled (see DEPLOY.md, step 5)."
+fi
+
+echo
+docker compose ps
+echo
+echo "Done. Check it from anywhere (your public hostname from Cloudflare):"
+echo "  curl -s https://api.<your-domain>/graphql -H 'content-type: application/json' -d '{\"query\":\"{ hello }\"}'"

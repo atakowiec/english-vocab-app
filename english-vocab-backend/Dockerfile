@@ -1,5 +1,6 @@
 # Production image of the backend. Built by GitHub Actions (see .github/workflows/backend.yml), so
-# the small server only pulls it. Runs the database migrations on start, then the API.
+# the small server only pulls it. On start it runs the database migrations, loads the word list into
+# an empty database, then starts the API (see docker-entrypoint.sh).
 
 # --- build: all dependencies, compile TypeScript ------------------------------------------------
 FROM node:22-bookworm-slim AS build
@@ -23,10 +24,12 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
 # words.json.gz is found next to package.json (see src/seeds/word-seed.ts).
 COPY seeds ./seeds
-COPY docker-entrypoint.sh ./
+COPY docker-entrypoint.sh docker-healthcheck.js ./
 RUN chmod +x docker-entrypoint.sh
 
 USER node
 EXPOSE 3000
+# Generous start period: migrations and the first word seed run before the API starts.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 CMD ["node", "docker-healthcheck.js"]
 ENTRYPOINT ["./docker-entrypoint.sh"]
 CMD ["node", "dist/src/main.js"]

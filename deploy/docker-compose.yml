@@ -40,7 +40,8 @@ services:
       start_period: 60s
 
   backend:
-    image: ghcr.io/atakowiec/english-vocab-backend:latest
+    # Set BACKEND_IMAGE in .env to pin a version (…:<commit sha>), e.g. to roll back.
+    image: ${BACKEND_IMAGE:-ghcr.io/atakowiec/english-vocab-backend:latest}
     restart: unless-stopped
     depends_on:
       mysql:
@@ -55,6 +56,8 @@ services:
       DB_USERNAME: ${DB_USERNAME}
       DB_PASSWORD: ${DB_PASSWORD}
       DB_SYNCHRONIZE: "false"
+      # Loads the word list on the first start (empty database); later starts skip it.
+      SEED_WORDS: ${SEED_WORDS:-if-empty}
       # Every request arrives through Cloudflare Tunnel: rate limit by the visitor's real address.
       TRUST_CLOUDFLARE_IP: "true"
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
@@ -75,7 +78,9 @@ services:
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:?Set TUNNEL_TOKEN in .env}
     depends_on:
-      - backend
+      backend:
+        # Healthy = migrations done and the API answers (see the image's HEALTHCHECK).
+        condition: service_healthy
 
 volumes:
   mysql-data:
