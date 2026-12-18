@@ -1,6 +1,9 @@
-# Backend CI: on every push to master that touches the backend, run the tests and, if they pass,
-# build the production image and publish it to GitHub Container Registry. The server (see
-# DEPLOY.md) picks up the new image by itself (Watchtower).
+# Backend CI/CD.
+#  - Pull requests: type-check and tests.
+#  - Push to master: the same, then build the production image, publish it to GitHub Container
+#    Registry and deploy it to the server (Mikrus zoe200) over SSH. The run fails if the new API
+#    doesn't become healthy.
+# Needs the repository secrets DEPLOY_SSH_KEY and CLOUDFLARE_TUNNEL_TOKEN (see DEPLOY.md).
 name: Backend
 
 on:
@@ -8,6 +11,12 @@ on:
     branches: [master]
     paths:
       - "english-vocab-backend/**"
+      - "deploy/**"
+      - ".github/workflows/backend.yml"
+  pull_request:
+    paths:
+      - "english-vocab-backend/**"
+      - "deploy/**"
       - ".github/workflows/backend.yml"
   workflow_dispatch:
 
@@ -34,9 +43,13 @@ jobs:
         run: npx tsc --noEmit -p tsconfig.json
       - name: Tests
         run: npm test
+      - name: Deploy scripts parse
+        working-directory: deploy
+        run: for f in *.sh; do sh -n "$f"; done
 
   image:
     needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -60,3 +73,63 @@ jobs:
             ${{ env.IMAGE }}:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy:
+    needs: image
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    # Never two deploys at once; a newer push waits for the running one instead of cancelling it.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      SSH_HOST: zoe200.mikrus.xyz
+      SSH_PORT: "10200"
+      SSH_USER: root
+      REMOTE_DIR: english-vocab
+      # The server's host key (public), so a fake server can't receive the deploy.
+      KNOWN_HOST: "[zoe200.mikrus.xyz]:10200 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILPWOHS5S28bQiO4bWaVZr+t6s+mfljmPg5ba9m2jd03"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: SSH key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [ -z "$DEPLOY_SSH_KEY" ]; then
+            echo "::error::The DEPLOY_SSH_KEY secret is missing (see DEPLOY.md, CI/CD)."
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOST" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host server
+            HostName $SSH_HOST
+            Port $SSH_PORT
+            User $SSH_USER
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ServerAliveInterval 30
+          EOF
+
+      - name: Copy the deploy files
+        working-directory: deploy
+        run: |
+          ssh server "mkdir -p ~/$REMOTE_DIR"
+          scp docker-compose.yml .env.example install.sh update.sh backup.sh "server:$REMOTE_DIR/"
+
+      - name: Install / update and wait for a healthy API
+        env:
+          CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+        # The token goes over stdin, so it never shows up in a command line on the server. It is
+        # only written to the server's .env the first time (install.sh keeps an existing value).
+        run: |
+          printf '%s\n' "$CLOUDFLARE_TUNNEL_TOKEN" | ssh server \
+            "cd ~/$REMOTE_DIR && chmod +x install.sh update.sh backup.sh && read -r t && TUNNEL_TOKEN=\"\$t\" ./install.sh"
+
+      - name: Running version
+        run: ssh server "cd ~/$REMOTE_DIR && docker compose ps && docker image inspect --format '{{index .RepoDigests 0}}' $IMAGE:latest"

@@ -4,8 +4,8 @@
 #      is kept; only empty secrets are filled in) and asks for the Cloudflare Tunnel token
 #   2. pulls the images and starts MySQL, the API and cloudflared
 #   3. waits until the API is healthy (migrations done, words loaded on the first start)
-#   4. installs the cron jobs for automatic updates and nightly backups
-# Normally started by deploy.sh from your PC; it can also be run by hand on the server.
+#   4. installs the nightly backup cron job (and, with AUTO_UPDATE=1, a 5-minute update check)
+# Started by GitHub Actions on every backend deploy, or by deploy.sh from your PC, or by hand.
 # Non-interactive: TUNNEL_TOKEN=… ./install.sh    Skip cron: SKIP_CRON=1 ./install.sh
 set -eu
 cd "$(dirname "$0")"
@@ -87,22 +87,40 @@ done
 echo "✓ API is up"
 
 # --- 4. cron -------------------------------------------------------------------------------------
+# Nightly database backup. New versions are deployed by GitHub Actions (see DEPLOY.md); without CI,
+# AUTO_UPDATE=1 also checks for a new image every 5 minutes (update.sh).
+# As root: one file in /etc/cron.d, each job wrapped in flock so runs never overlap. Otherwise the
+# user's crontab.
+backup_job="30 3 * * *"
+update_job="*/5 * * * *"
 if [ "${SKIP_CRON:-}" = "1" ]; then
   step "Skipping cron (SKIP_CRON=1)"
+elif [ "$(id -u)" = "0" ] && [ -d /etc/cron.d ]; then
+  cronfile=/etc/cron.d/english-vocab
+  {
+    echo "# english-vocab: written by $here/install.sh, rewritten on every run"
+    echo "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    echo "$backup_job root /usr/bin/flock -n /run/english-vocab-backup.lock $here/backup.sh >> $here/backup.log 2>&1"
+    if [ "${AUTO_UPDATE:-}" = "1" ]; then
+      echo "$update_job root /usr/bin/flock -n /run/english-vocab-update.lock $here/update.sh >> $here/update.log 2>&1"
+    fi
+  } >"$cronfile.tmp"
+  chmod 644 "$cronfile.tmp" && mv "$cronfile.tmp" "$cronfile"
+  echo "✓ Cron: backup at 03:30$([ "${AUTO_UPDATE:-}" = "1" ] && echo ", update check every 5 minutes") ($cronfile)"
 elif command -v crontab >/dev/null 2>&1; then
   current=$(crontab -l 2>/dev/null || true)
   updated=$current
   add_job() { printf '%s\n' "$current" | grep -Fq "$2" || updated=$(printf '%s\n%s' "$updated" "$1"); }
-  add_job "*/5 * * * * $here/update.sh >> $here/update.log 2>&1" "$here/update.sh"
-  add_job "30 3 * * * $here/backup.sh >> $here/backup.log 2>&1" "$here/backup.sh"
+  add_job "$backup_job $here/backup.sh >> $here/backup.log 2>&1" "$here/backup.sh"
+  [ "${AUTO_UPDATE:-}" = "1" ] && add_job "$update_job $here/update.sh >> $here/update.log 2>&1" "$here/update.sh"
   if [ "$updated" != "$current" ]; then
     printf '%s\n' "$updated" | sed '/^$/d' | crontab -
-    echo "✓ Cron jobs installed: update check every 5 minutes, backup at 03:30"
+    echo "✓ Cron jobs added to your crontab"
   else
     echo "✓ Cron jobs already there"
   fi
 else
-  echo "! crontab not found: automatic updates and backups are not scheduled (see DEPLOY.md, step 5)."
+  echo "! cron not found: nightly backups are not scheduled (see DEPLOY.md)."
 fi
 
 echo

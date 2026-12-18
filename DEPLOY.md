@@ -9,8 +9,8 @@ cloudflared ~30 MB.
 phone ──HTTPS──► Cloudflare (api.example.com) ◄──tunnel── cloudflared ─► backend:3000 ─► mysql
 ```
 
-New versions go live by themselves: a push to `master` runs the tests and builds the image in
-GitHub Actions (`.github/workflows/backend.yml`), and the server pulls it every 5 minutes.
+New versions go live by themselves: a push to `master` runs the tests, builds the image and deploys
+it to the server in GitHub Actions; app changes go out as an over-the-air update (see **CI/CD**).
 
 ## 1. Image on GitHub (once)
 
@@ -30,17 +30,22 @@ Developer settings > Personal access tokens > Tokens (classic) > scope **read:pa
 
 ## 3. Cloudflare Tunnel (once)
 
-In the Cloudflare dashboard: **Zero Trust > Networks > Tunnels > Create a tunnel > Cloudflared**,
-name it (e.g. `english-vocab`) and copy the **token** from the install command (the long string after
-`--token`; you don't need to run that command).
+Your domain must already be on Cloudflare. In the Cloudflare dashboard go to **Networking > Tunnels**
+(direct link: <https://dash.cloudflare.com/?to=/:account/tunnels>; or press Ctrl+K and type
+"Tunnels"), then:
 
-Then **Public hostnames > Add a public hostname**:
+1. **Create a tunnel**, choose **Cloudflared**, name it (e.g. `english-vocab`) and **Save tunnel**.
+2. On the install page, copy the **token**: the long string after `--token` in any of the install
+   commands. Don't run those commands; the `cloudflared` container uses the token.
+3. Continue to the routes and add one (**Routes > Add route > Published application**):
 
-| Field | Value |
-|---|---|
-| Subdomain | `api` |
-| Domain | your domain |
-| Service | `HTTP` · `backend:3000` |
+   | Field | Value |
+   |---|---|
+   | Subdomain | `api` |
+   | Domain | your domain |
+   | Service URL | `http://backend:3000` |
+
+The tunnel shows as healthy once the stack is running on the server (step 4).
 
 ## 4. Deploy (one command)
 
@@ -59,7 +64,7 @@ server and runs `install.sh` there, which:
 2. pulls the images and starts MySQL, the API and `cloudflared`;
 3. waits until the API is healthy: on the first start it creates the database, runs the migrations
    and loads the 14,000 words (a few minutes on Mikrus);
-4. adds two cron jobs: an update check every 5 minutes and a database backup at 03:30.
+4. adds a cron job for a nightly database backup at 03:30 (`/etc/cron.d/english-vocab`).
 
 Optional settings (SMTP for password reset emails, the scraper key) go into `~/english-vocab/.env`
 on the server; apply them with `docker compose up -d`.
@@ -71,8 +76,8 @@ curl -s https://api.example.com/graphql -H 'content-type: application/json' -d '
 # {"data":{"hello":"Hello from GraphQL!"}}
 ```
 
-Run `deploy/deploy.sh` again whenever something in `deploy/` changes. New backend versions don't need
-it: they arrive by themselves (step 5).
+Once the CI/CD secrets are set (see **CI/CD**), you don't need this command any more: every push to
+`master` that touches the backend or `deploy/` runs the same `install.sh` from GitHub Actions.
 
 <details>
 <summary>Without the script</summary>
@@ -83,22 +88,18 @@ hand: `cp .env.example .env`, fill in every password, secret and `TUNNEL_TOKEN`,
 and add the cron lines from step 5.
 </details>
 
-## 5. Automatic updates and backups
+## 5. Backups
 
-`install.sh` sets these up; for reference, the cron lines (`crontab -l`) are:
-
-```
-*/5 * * * * ~/english-vocab/update.sh >> ~/english-vocab/update.log 2>&1
-30 3 * * *  ~/english-vocab/backup.sh >> ~/english-vocab/backup.log 2>&1
-```
-
-`update.sh` pulls a new image and restarts only the API, and only when the image changed;
-migrations run when it starts. `backup.sh` writes `backups/db-….sql.gz` and keeps the newest 14.
-Copy backups off the server now and then:
+`install.sh` schedules `backup.sh` every night at 03:30 (`/etc/cron.d/english-vocab`, guarded by
+`flock`). It writes `backups/db-….sql.gz` and keeps the newest 14. Copy backups off the server now
+and then:
 
 ```sh
 scp -P <ssh-port> root@<host>:~/english-vocab/backups/*.sql.gz .
 ```
+
+New versions are deployed by GitHub Actions. Without CI, `AUTO_UPDATE=1 ./install.sh` adds a cron job
+that runs `update.sh` every 5 minutes (pull a new image, restart the API only if it changed).
 
 ## 6. Point the app at the server (once)
 
@@ -129,11 +130,50 @@ docker compose restart backend
 |---|---|
 | Status / memory | `docker compose ps` · `docker stats --no-stream` |
 | API logs | `docker compose logs --tail 100 -f backend` |
-| Update now | `./update.sh` |
+| Update now | re-run the **Backend** workflow in GitHub > Actions, or `./update.sh` |
 | Restart everything | `docker compose restart` |
 | Restore a backup | `gunzip -c backups/db-….sql.gz \| docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot'` |
 | Database shell | `docker compose exec mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot english_vocab_app'` |
 | Roll back the API | set `BACKEND_IMAGE=ghcr.io/atakowiec/english-vocab-backend:<commit sha>` in `.env`, `docker compose up -d backend` (empty it again to follow `latest`) |
+
+## CI/CD (GitHub Actions)
+
+| Workflow | Pull request | Push to `master` |
+|---|---|---|
+| **Backend** (`.github/workflows/backend.yml`), on changes in `english-vocab-backend/` or `deploy/` | type-check, tests | + build the image, push it to `ghcr.io`, deploy to the server |
+| **App** (`.github/workflows/app.yml`), on changes in `english-vocab-app/` | type-check, tests | + `eas update` to the `preview` channel (the installed app updates itself) |
+
+The backend **deploy** job connects to `zoe200.mikrus.xyz:10200` over SSH, copies `deploy/` to
+`~/english-vocab` and runs `install.sh`: it pulls the new image, restarts the API (migrations run on
+start) and fails the run if the API doesn't become healthy, with the API log in the job output. Deploys
+never overlap. The server's SSH host key is pinned in the workflow.
+
+A new APK build (needed after native changes, see `english-vocab-app/RELEASING.md`): GitHub > Actions >
+**App** > Run workflow > tick **build**.
+
+### One-time setup
+
+1. **Deploy key on the server.** Add the public key (one line) to `/root/.ssh/authorized_keys` on the
+   server. The `restrict` prefix limits it to commands and file copies:
+
+   ```sh
+   echo 'restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDKxtzOqpXNZ7nF8M+8T8hub3LrFWwEnGo30JKWw1vlE github-actions-deploy english-vocab' >> /root/.ssh/authorized_keys
+   ```
+
+2. **Repository secrets**: GitHub > the repository > Settings > Secrets and variables > Actions >
+   New repository secret:
+
+   | Name | Value |
+   |---|---|
+   | `DEPLOY_SSH_KEY` | the private key matching the public key above (the whole file, including the `BEGIN`/`END` lines) |
+   | `CLOUDFLARE_TUNNEL_TOKEN` | the tunnel token from step 3 |
+   | `EXPO_TOKEN` | expo.dev > Account settings > Access tokens > Create |
+
+3. Run **Backend** once by hand (Actions > Backend > Run workflow) for the first deploy; it takes a few
+   minutes (database setup and loading the words). After that every push deploys by itself.
+
+To use a different server, change `SSH_HOST`, `SSH_PORT` and `KNOWN_HOST` in the deploy job
+(`ssh-keyscan -p <port> <host>` prints the host key line).
 
 ## The image
 

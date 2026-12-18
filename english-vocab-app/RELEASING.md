@@ -3,6 +3,10 @@
 The app is built with EAS Build and updated over the air with EAS Update. Run the commands in
 `english-vocab-app/`, logged in with `eas login`.
 
+**Automatic:** every push to `master` that changes `english-vocab-app/` publishes an update to the
+`preview` channel from GitHub Actions (`.github/workflows/app.yml`), and a new APK build can be started
+there too (Actions > App > Run workflow > **build**). The commands below are for doing it by hand.
+
 ## Backend address
 
 The app reads the backend address from `EXPO_PUBLIC_API_URL`, which is baked into the JavaScript:
