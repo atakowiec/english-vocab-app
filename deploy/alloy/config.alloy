@@ -2,8 +2,12 @@
 // Runs as the "alloy" service in docker-compose.yml (only when GRAFANA_CLOUD_TOKEN is set).
 // Nothing here listens on a public port; Alloy only connects out to Grafana Cloud.
 //
-//   metrics: the API (backend:9464), MySQL, containers (cAdvisor), the server (CPU, memory, disk)
-//            and the last database backup (textfile written by backup.sh)
+//   metrics: the API (backend:9464), MySQL, the server (CPU, memory, network) and two textfiles:
+//            host.prom (containers and disk, written every minute by host-stats.sh from cron) and
+//            backup.prom (the last database backup, written by backup.sh)
+//
+// No cAdvisor and no filesystem collector: on this 1 GB LXC server they cost too much memory and
+// I/O (cAdvisor also hung the Docker daemon); host-stats.sh reads the same numbers from cgroup files.
 //   logs:    every container of this compose project, with the level as a label
 
 // --- where to send -------------------------------------------------------------------------------
@@ -69,66 +73,15 @@ prometheus.relabel "mysql" {
   forward_to = [prometheus.remote_write.cloud.receiver]
 }
 
-// --- containers (cAdvisor) -----------------------------------------------------------------------
-
-prometheus.exporter.cadvisor "containers" {
-  docker_host      = "unix:///var/run/docker.sock"
-  docker_only      = true
-  storage_duration = "2m"
-}
-
-prometheus.scrape "containers" {
-  targets         = prometheus.exporter.cadvisor.containers.targets
-  job_name        = "english-vocab/containers"
-  scrape_interval = "60s"
-  forward_to      = [prometheus.relabel.containers.receiver]
-}
-
-// Only this project's containers, only the series the dashboards use, named by compose service.
-prometheus.relabel "containers" {
-  rule {
-    source_labels = ["container_label_com_docker_compose_project"]
-    regex         = "english-vocab"
-    action        = "keep"
-  }
-
-  rule {
-    source_labels = ["__name__"]
-    regex         = "container_(cpu_usage_seconds_total|memory_working_set_bytes|memory_usage_bytes|spec_memory_limit_bytes|network_(receive|transmit)_bytes_total|start_time_seconds|last_seen|fs_usage_bytes)"
-    action        = "keep"
-  }
-
-  rule {
-    source_labels = ["container_label_com_docker_compose_service"]
-    target_label  = "service"
-  }
-
-  rule {
-    target_label = "instance"
-    replacement  = sys.env("SERVER_NAME")
-  }
-
-  rule {
-    regex  = "container_label_.+|id|image|name"
-    action = "labeldrop"
-  }
-  forward_to = [prometheus.remote_write.cloud.receiver]
-}
-
 // --- the server and the last backup ---------------------------------------------------------------
 
 prometheus.exporter.unix "host" {
-  procfs_path     = "/host/proc"
-  sysfs_path      = "/host/sys"
-  rootfs_path     = "/host/root"
-  set_collectors  = ["cpu", "meminfo", "loadavg", "filesystem", "netdev", "uname", "time", "textfile"]
+  procfs_path    = "/host/proc"
+  sysfs_path     = "/host/sys"
+  set_collectors = ["cpu", "meminfo", "loadavg", "netdev", "uname", "time", "textfile"]
 
-  filesystem {
-    mount_points_exclude = "^/(dev|proc|run|sys|var/lib/docker/.+)($|/)"
-    fs_types_exclude     = "^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs|tmpfs|shm)$"
-  }
-
-  // backup.sh writes ev_backup_last_success_timestamp_seconds and ev_backup_size_bytes here.
+  // host-stats.sh writes container_* and the root filesystem's node_filesystem_* here; backup.sh
+  // writes ev_backup_last_success_timestamp_seconds and ev_backup_size_bytes.
   textfile {
     directory = "/textfile"
   }
@@ -144,15 +97,8 @@ prometheus.scrape "host" {
 prometheus.relabel "host" {
   rule {
     source_labels = ["__name__"]
-    regex         = "node_(cpu_seconds_total|memory_(MemTotal|MemAvailable|SwapTotal|SwapFree)_bytes|load(1|5|15)|filesystem_(size|avail)_bytes|network_(receive|transmit)_bytes_total|uname_info|time_seconds|boot_time_seconds)|ev_backup_.+"
+    regex         = "node_(cpu_seconds_total|memory_(MemTotal|MemAvailable|SwapTotal|SwapFree)_bytes|load(1|5|15)|filesystem_(size|avail)_bytes|network_(receive|transmit)_bytes_total|uname_info|time_seconds|boot_time_seconds|textfile_(mtime_seconds|scrape_error))|container_.+|ev_backup_.+"
     action        = "keep"
-  }
-
-  // Disk: only the root filesystem (the server's 10 GB).
-  rule {
-    source_labels = ["__name__", "mountpoint"]
-    regex         = "node_filesystem_.+;(/.+|[^/].*)"
-    action        = "drop"
   }
 
   // A stable instance name instead of the Alloy container's id.

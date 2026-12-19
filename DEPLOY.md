@@ -193,9 +193,13 @@ How it works:
   tunnel). Product statistics are small SQL counts it runs once a minute (`src/metrics/`).
 - The API logs one JSON line per request (operation, outcome, duration, user id; passwords, tokens
   and codes redacted); health checks are not logged.
-- **Alloy** (`deploy/alloy/config.alloy`, ~120 MB RAM) collects the API metrics, MySQL (read-only user
-  `monitor`, created by `install.sh`), containers (cAdvisor), the server and the backup status, plus the
+- **Alloy** (`deploy/alloy/config.alloy`, ~60–90 MB RAM, capped at 144 MB) collects the API metrics,
+  MySQL (read-only user `monitor`, created by `install.sh`), the server and the backup status, plus the
   logs of every container, and pushes them to Grafana Cloud. It only runs when `GRAFANA_CLOUD_TOKEN` is set.
+- Container memory/CPU/restarts and disk space come from `deploy/host-stats.sh`, which cron runs every
+  minute while monitoring is on. It reads the cgroup files and `df` and writes
+  `backups/metrics/host.prom` for Alloy. (cAdvisor is not used: on the 1 GB LXC server it could not
+  name containers and, given containerd's socket, hung the Docker daemon.)
 
 **Alerts** (email to the Grafana account): API down (2 min), server errors over 5% (10 min), p95 latency
 over 2 s (10 min), MySQL down (3 min), disk over 85%, memory over 90% (15 min), no backup in 26 h,

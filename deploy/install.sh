@@ -81,7 +81,7 @@ mkdir -p backups/metrics
 # on the command line (even an empty one) must not override the saved value.
 unset TUNNEL_TOKEN GRAFANA_CLOUD_TOKEN COMPOSE_PROFILES
 
-chmod +x update.sh backup.sh
+chmod +x update.sh backup.sh host-stats.sh
 
 # --- 2. start ------------------------------------------------------------------------------------
 step "Pulling images"
@@ -128,11 +128,14 @@ SQL
 
 # --- 4. cron -------------------------------------------------------------------------------------
 # Nightly database backup. New versions are deployed by GitHub Actions (see DEPLOY.md); without CI,
-# AUTO_UPDATE=1 also checks for a new image every 5 minutes (update.sh).
+# AUTO_UPDATE=1 also checks for a new image every 5 minutes (update.sh). With monitoring on,
+# host-stats.sh writes container and disk metrics for Alloy every minute.
 # As root: one file in /etc/cron.d, each job wrapped in flock so runs never overlap. Otherwise the
 # user's crontab.
 backup_job="30 3 * * *"
 update_job="*/5 * * * *"
+stats_job="* * * * *"
+monitoring=$(value_of COMPOSE_PROFILES)
 if [ "${SKIP_CRON:-}" = "1" ]; then
   step "Skipping cron (SKIP_CRON=1)"
 elif [ "$(id -u)" = "0" ] && [ -d /etc/cron.d ]; then
@@ -144,15 +147,19 @@ elif [ "$(id -u)" = "0" ] && [ -d /etc/cron.d ]; then
     if [ "${AUTO_UPDATE:-}" = "1" ]; then
       echo "$update_job root /usr/bin/flock -n /run/english-vocab-update.lock $here/update.sh >> $here/update.log 2>&1"
     fi
+    if [ -n "$monitoring" ]; then
+      echo "$stats_job root /usr/bin/flock -n /run/english-vocab-stats.lock $here/host-stats.sh > /dev/null 2>> $here/host-stats.log"
+    fi
   } >"$cronfile.tmp"
   chmod 644 "$cronfile.tmp" && mv "$cronfile.tmp" "$cronfile"
-  echo "✓ Cron: backup at 03:30$([ "${AUTO_UPDATE:-}" = "1" ] && echo ", update check every 5 minutes") ($cronfile)"
+  echo "✓ Cron: backup at 03:30$([ "${AUTO_UPDATE:-}" = "1" ] && echo ", update check every 5 minutes")$([ -n "$monitoring" ] && echo ", host stats every minute") ($cronfile)"
 elif command -v crontab >/dev/null 2>&1; then
   current=$(crontab -l 2>/dev/null || true)
   updated=$current
   add_job() { printf '%s\n' "$current" | grep -Fq "$2" || updated=$(printf '%s\n%s' "$updated" "$1"); }
   add_job "$backup_job $here/backup.sh >> $here/backup.log 2>&1" "$here/backup.sh"
   [ "${AUTO_UPDATE:-}" = "1" ] && add_job "$update_job $here/update.sh >> $here/update.log 2>&1" "$here/update.sh"
+  [ -n "$monitoring" ] && add_job "$stats_job $here/host-stats.sh > /dev/null 2>> $here/host-stats.log" "$here/host-stats.sh"
   if [ "$updated" != "$current" ]; then
     printf '%s\n' "$updated" | sed '/^$/d' | crontab -
     echo "✓ Cron jobs added to your crontab"

@@ -109,20 +109,15 @@ services:
       GRAFANA_LOKI_USER: ${GRAFANA_LOKI_USER:-1928411}
       SERVER_NAME: ${SERVER_NAME:-zoe200}
       MYSQL_MONITOR_DSN: monitor:${MONITOR_DB_PASSWORD:-}@(mysql:3306)/
-      GOMEMLIMIT: 120MiB
-    mem_limit: 192m
-    # The host's cgroup view, so cAdvisor sees each container's CPU and memory.
-    cgroup: host
+      GOMEMLIMIT: 90MiB
+    mem_limit: 144m
     volumes:
       - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
-      - /sys/fs/cgroup:/sys/fs/cgroup:ro
       - alloy-data:/var/lib/alloy/data
-      # Read-only access to find containers and read their logs and stats.
+      # Read-only: find this project's containers and read their logs (no stats; see host-stats.sh).
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      - /var/lib/docker:/var/lib/docker:ro
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
-      - /:/host/root:ro
       - ./backups/metrics:/textfile:ro
 
 volumes:

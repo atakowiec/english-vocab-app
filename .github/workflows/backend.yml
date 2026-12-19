@@ -123,7 +123,7 @@ jobs:
         working-directory: deploy
         run: |
           ssh server "mkdir -p ~/$REMOTE_DIR/alloy"
-          scp docker-compose.yml .env.example install.sh update.sh backup.sh "server:$REMOTE_DIR/"
+          scp docker-compose.yml .env.example install.sh update.sh backup.sh host-stats.sh "server:$REMOTE_DIR/"
           scp alloy/config.alloy "server:$REMOTE_DIR/alloy/"
 
       - name: Install / update and wait for a healthy API
@@ -136,7 +136,7 @@ jobs:
         # saved one whenever the secret is set.
         run: |
           printf '%s\n%s\n' "$CLOUDFLARE_TUNNEL_TOKEN" "$GRAFANA_CLOUD_TOKEN" | ssh server \
-            "cd ~/$REMOTE_DIR && chmod +x install.sh update.sh backup.sh && read -r t && read -r g && TUNNEL_TOKEN=\"\$t\" GRAFANA_CLOUD_TOKEN=\"\$g\" ./install.sh"
+            "cd ~/$REMOTE_DIR && chmod +x install.sh update.sh backup.sh host-stats.sh && read -r t && read -r g && TUNNEL_TOKEN=\"\$t\" GRAFANA_CLOUD_TOKEN=\"\$g\" ./install.sh"
 
       - name: Running version
         run: ssh server "cd ~/$REMOTE_DIR && docker compose ps && docker image inspect --format '{{index .RepoDigests 0}}' $IMAGE:latest"
