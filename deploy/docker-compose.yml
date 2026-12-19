@@ -71,7 +71,7 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
-      # Prometheus metrics, read by Alloy inside this network only (the tunnel forwards port 3000).
+      # Prometheus metrics, read by Fluent Bit inside this network only (the tunnel forwards port 3000).
       METRICS_PORT: 9464
 
   cloudflared:
@@ -85,41 +85,34 @@ services:
         # Healthy = migrations done and the API answers (see the image's HEALTHCHECK).
         condition: service_healthy
 
-  # Collects metrics and logs and pushes them to Grafana Cloud (see alloy/config.alloy, DEPLOY.md).
-  # Starts only when install.sh found GRAFANA_CLOUD_TOKEN (it sets COMPOSE_PROFILES=monitoring).
-  alloy:
-    image: grafana/alloy:v1.23.0
+  # Collects metrics and logs and pushes them to Grafana Cloud (see fluent-bit/fluent-bit.yaml,
+  # DEPLOY.md). Starts only when install.sh found GRAFANA_CLOUD_TOKEN (COMPOSE_PROFILES=monitoring).
+  fluent-bit:
+    image: fluent/fluent-bit:5.2.2
     profiles: [monitoring]
     restart: unless-stopped
     depends_on:
       backend:
         condition: service_healthy
-    command:
-      - run
-      - --storage.path=/var/lib/alloy/data
-      # Alloy's own UI stays inside the container.
-      - --server.http.listen-addr=127.0.0.1:12345
-      - --disable-reporting
-      - /etc/alloy/config.alloy
+    command: ["/fluent-bit/bin/fluent-bit", "-c", "/fluent-bit/etc/fluent-bit.yaml"]
     environment:
       GRAFANA_CLOUD_TOKEN: ${GRAFANA_CLOUD_TOKEN:-}
-      GRAFANA_PROM_URL: ${GRAFANA_PROM_URL:-https://prometheus-prod-39-prod-eu-north-0.grafana.net/api/prom/push}
+      GRAFANA_PROM_HOST: ${GRAFANA_PROM_HOST:-prometheus-prod-39-prod-eu-north-0.grafana.net}
       GRAFANA_PROM_USER: ${GRAFANA_PROM_USER:-3865487}
-      GRAFANA_LOKI_URL: ${GRAFANA_LOKI_URL:-https://logs-prod-025.grafana.net/loki/api/v1/push}
+      GRAFANA_LOKI_HOST: ${GRAFANA_LOKI_HOST:-logs-prod-025.grafana.net}
       GRAFANA_LOKI_USER: ${GRAFANA_LOKI_USER:-1928411}
       SERVER_NAME: ${SERVER_NAME:-zoe200}
-      MYSQL_MONITOR_DSN: monitor:${MONITOR_DB_PASSWORD:-}@(mysql:3306)/
-      GOMEMLIMIT: 90MiB
-    mem_limit: 144m
+    mem_limit: 128m
     volumes:
-      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
-      - alloy-data:/var/lib/alloy/data
-      # Read-only: find this project's containers and read their logs (no stats; see host-stats.sh).
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./fluent-bit/fluent-bit.yaml:/fluent-bit/etc/fluent-bit.yaml:ro
+      - ./fluent-bit/logs.lua:/fluent-bit/etc/logs.lua:ro
+      - fluent-bit-data:/fluent-bit/data
+      # Read-only: container logs and names, and the server's /proc and /sys for host metrics.
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
       - ./backups/metrics:/textfile:ro
 
 volumes:
   mysql-data:
-  alloy-data:
+  fluent-bit-data:

@@ -5,6 +5,9 @@ import {
   dbTableBytes,
   dbTableRows,
   hardWords,
+  MYSQL_STATUS_VARIABLES,
+  mysqlStatus,
+  mysqlUp,
   reviewsDue,
   sessionsActive,
   statsFailures,
@@ -57,6 +60,7 @@ export class AppStatsCollector implements OnApplicationBootstrap, OnApplicationS
     if (this.running) return;
     this.running = true;
     try {
+      await this.collectMysql();
       await this.collectCore();
       if (this.ticks % HARD_WORDS_EVERY === 0) {
         await this.collectHardWords();
@@ -74,6 +78,21 @@ export class AppStatsCollector implements OnApplicationBootstrap, OnApplicationS
 
   private async query(sql: string): Promise<Row[]> {
     return this.dataSource.query<Row[]>(sql);
+  }
+
+  /** mysql_up and a few SHOW GLOBAL STATUS values (no special privilege needed). */
+  private async collectMysql(): Promise<void> {
+    let rows: Row[];
+    try {
+      rows = await this.query(
+        `SHOW GLOBAL STATUS WHERE Variable_name IN (${MYSQL_STATUS_VARIABLES.map((v) => `'${v}'`).join(', ')})`,
+      );
+    } catch (error) {
+      mysqlUp.set(0);
+      throw error;
+    }
+    mysqlUp.set(1);
+    for (const row of rows) mysqlStatus.get(String(row.Variable_name))?.set(num(row.Value));
   }
 
   private async collectCore(): Promise<void> {

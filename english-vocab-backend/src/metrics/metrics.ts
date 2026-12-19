@@ -171,3 +171,37 @@ export const appInfo = new Gauge({
   labelNames: ['version'] as const,
   registers: [registry],
 });
+
+// --- MySQL (read by the API, so the server needs no separate exporter) ------------------------------
+
+export const mysqlUp = new Gauge({
+  name: 'mysql_up',
+  help: '1 if the API could query MySQL at the last statistics refresh, else 0',
+  registers: [registry],
+});
+
+/** SHOW GLOBAL STATUS values exported as mysql_global_status_<name in lower case>. */
+export const MYSQL_STATUS_VARIABLES = [
+  'Uptime',
+  'Threads_connected',
+  'Threads_running',
+  'Questions',
+  'Slow_queries',
+  'Connections',
+  'Aborted_connects',
+  'Bytes_received',
+  'Bytes_sent',
+  'Innodb_buffer_pool_pages_data',
+  'Innodb_buffer_pool_pages_total',
+] as const;
+
+export const mysqlStatus = new Map<string, Gauge>(
+  MYSQL_STATUS_VARIABLES.map((name) => [
+    name,
+    new Gauge({
+      name: `mysql_global_status_${name.toLowerCase()}`,
+      help: `MySQL SHOW GLOBAL STATUS ${name} (counters only ever grow; use rate())`,
+      registers: [registry],
+    }),
+  ]),
+);

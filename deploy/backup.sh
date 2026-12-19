@@ -11,7 +11,7 @@ docker compose exec -T mysql sh -c \
   | gzip > "$file"
 echo "Saved $file ($(du -h "$file" | cut -f1))"
 
-# For monitoring (Alloy reads backups/metrics): when the last backup succeeded and how big it was.
+# For monitoring (Fluent Bit reads backups/metrics): when the last backup succeeded and how big it was.
 # Written only after a successful dump, so a failing backup shows up as an old timestamp.
 mkdir -p backups/metrics
 {

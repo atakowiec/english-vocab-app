@@ -1,5 +1,5 @@
 #!/bin/sh
-# Writes container and disk metrics to backups/metrics/host.prom for Alloy's textfile collector.
+# Writes container and disk metrics to backups/metrics/host.prom for Fluent Bit's textfile collector.
 # Run every minute from cron while monitoring is on (install.sh sets that up).
 #
 # Why not cAdvisor: on this server (unprivileged LXC, Docker with the containerd image store) cAdvisor

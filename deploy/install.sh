@@ -50,7 +50,7 @@ else
   step "Keeping the existing .env"
 fi
 chmod 600 .env
-for key in MYSQL_ROOT_PASSWORD DB_PASSWORD JWT_ACCESS_SECRET JWT_REFRESH_SECRET MONITOR_DB_PASSWORD; do
+for key in MYSQL_ROOT_PASSWORD DB_PASSWORD JWT_ACCESS_SECRET JWT_REFRESH_SECRET; do
   fill "$key" "$(secret)"
 done
 
@@ -65,7 +65,7 @@ if [ -z "$(value_of TUNNEL_TOKEN)" ]; then
   fill TUNNEL_TOKEN "$token"
 fi
 # Monitoring (Grafana Cloud): a token given on the command line (CI) replaces the saved one, so
-# rotating it is just updating the secret. With a token, the "monitoring" profile (Alloy) runs.
+# rotating it is just updating the secret. With a token, the "monitoring" profile (Fluent Bit) runs.
 if [ -n "${GRAFANA_CLOUD_TOKEN:-}" ]; then
   set_value GRAFANA_CLOUD_TOKEN "$GRAFANA_CLOUD_TOKEN"
 fi
@@ -113,23 +113,18 @@ while :; do
 done
 echo "✓ API is up"
 
-# Read-only MySQL user for the monitoring collector (server status and table sizes, no data).
-step "Updating the read-only monitoring user in MySQL"
-# The SQL goes over stdin, so the password never shows up in a process list. Generated passwords
-# are [A-Za-z0-9] only, so they need no escaping inside the quotes.
-monitor_pw=$(value_of MONITOR_DB_PASSWORD)
-docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot' <<SQL ||
-CREATE USER IF NOT EXISTS 'monitor'@'%' IDENTIFIED BY '$monitor_pw' WITH MAX_USER_CONNECTIONS 2;
-ALTER USER 'monitor'@'%' IDENTIFIED BY '$monitor_pw' WITH MAX_USER_CONNECTIONS 2;
-GRANT PROCESS, REPLICATION CLIENT ON *.* TO 'monitor'@'%';
-GRANT SELECT ON performance_schema.* TO 'monitor'@'%';
-SQL
-  echo "! Could not update the monitoring user (MySQL metrics will be missing)."
+# Leftovers of the earlier collector (Grafana Alloy): its MySQL user and data volume. MySQL status
+# now comes from the API itself.
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -e "DROP USER IF EXISTS monitor"' ||
+  echo "! Could not remove the old MySQL user monitor."
+docker volume rm english-vocab_alloy-data >/dev/null 2>&1 || true
+rm -rf alloy
+sed -i '/^MONITOR_DB_PASSWORD=/d' .env
 
 # --- 4. cron -------------------------------------------------------------------------------------
 # Nightly database backup. New versions are deployed by GitHub Actions (see DEPLOY.md); without CI,
 # AUTO_UPDATE=1 also checks for a new image every 5 minutes (update.sh). With monitoring on,
-# host-stats.sh writes container and disk metrics for Alloy every minute.
+# host-stats.sh writes container and disk metrics for Fluent Bit every minute.
 # As root: one file in /etc/cron.d, each job wrapped in flock so runs never overlap. Otherwise the
 # user's crontab.
 backup_job="30 3 * * *"

@@ -94,6 +94,11 @@ describe('AppStatsCollector', () => {
     learning_session: [{ mode: 'LEARNING', n: '2' }],
     learn_entry: [{ word: 'abandon', wrong: '4', total: '5' }],
     information_schema: [{ name: 'learn_entry', bytes: '65536', rows: '900' }],
+    'SHOW GLOBAL STATUS': [
+      { Variable_name: 'Questions', Value: '5120' },
+      { Variable_name: 'Threads_connected', Value: '3' },
+      { Variable_name: 'Something_else', Value: '1' },
+    ],
   };
   const dataSource = {
     query: jest.fn((sql: string) => {
@@ -117,6 +122,9 @@ describe('AppStatsCollector', () => {
     expect(await value('ev_sessions_active', { mode: 'LEARNING' })).toBe(2);
     expect(await value('ev_hard_word_error_ratio', { word: 'abandon' })).toBeCloseTo(0.8);
     expect(await value('ev_db_table_bytes', { table: 'learn_entry' })).toBe(65536);
+    expect(await value('mysql_up')).toBe(1);
+    expect(await value('mysql_global_status_questions')).toBe(5120);
+    expect(await value('mysql_global_status_threads_connected')).toBe(3);
     expect([usersActive, wordProgress, reviewsDue, hardWords]).toHaveLength(4);
   });
 
@@ -128,6 +136,7 @@ describe('AppStatsCollector', () => {
 
     expect(await value('ev_stats_refresh_failures_total')).toBe(failures + 1);
     expect(await value('ev_users')).toBe(12);
+    expect(await value('mysql_up')).toBe(0);
     expect(statsFailures).toBeDefined();
   });
 });

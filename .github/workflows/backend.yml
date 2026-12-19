@@ -122,14 +122,14 @@ jobs:
       - name: Copy the deploy files
         working-directory: deploy
         run: |
-          ssh server "mkdir -p ~/$REMOTE_DIR/alloy"
+          ssh server "mkdir -p ~/$REMOTE_DIR/fluent-bit"
           scp docker-compose.yml .env.example install.sh update.sh backup.sh host-stats.sh "server:$REMOTE_DIR/"
-          scp alloy/config.alloy "server:$REMOTE_DIR/alloy/"
+          scp fluent-bit/fluent-bit.yaml fluent-bit/logs.lua "server:$REMOTE_DIR/fluent-bit/"
 
       - name: Install / update and wait for a healthy API
         env:
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
-          # Optional: without it the monitoring (Alloy) stays off.
+          # Optional: without it the monitoring (Fluent Bit) stays off.
           GRAFANA_CLOUD_TOKEN: ${{ secrets.GRAFANA_CLOUD_TOKEN }}
         # The tokens go over stdin, so they never show up in a command line on the server. The tunnel
         # token is only written to the server's .env the first time; the Grafana token replaces the

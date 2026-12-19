@@ -1,0 +1,101 @@
+# Fluent Bit: collects metrics and logs on the server and pushes them to Grafana Cloud.
+# Runs as the "fluent-bit" service in docker-compose.yml (only when GRAFANA_CLOUD_TOKEN is set).
+# Nothing here listens on a port; Fluent Bit only connects out to Grafana Cloud.
+#
+#   metrics: the API (backend:9464, which also reports MySQL), the server (CPU, memory, network)
+#            and two textfiles: host.prom (containers and disk, written every minute by
+#            host-stats.sh from cron) and backup.prom (the last database backup, from backup.sh)
+#   logs:    every container of this compose project, with service and level as labels
+#
+# Fluent Bit instead of Grafana Alloy: Alloy's 460 MB binary kept this 1 GB server paging.
+
+service:
+  flush: 5
+  log_level: warn
+
+pipeline:
+  inputs:
+    - name: prometheus_scrape
+      tag: metrics.backend
+      host: backend
+      port: 9464
+      metrics_path: /metrics
+      scrape_interval: 30s
+
+    - name: node_exporter_metrics
+      tag: metrics.host
+      scrape_interval: 60
+      path.procfs: /host/proc
+      path.sysfs: /host/sys
+      collector.textfile.path: /textfile
+      metrics: cpu,meminfo,loadavg,netdev,uname,time,textfile
+      processors:
+        metrics:
+          # Keep the series the dashboards use.
+          - name: metrics_selector
+            metric_name: /^(node_(cpu_seconds_total|memory_(MemTotal|MemAvailable|SwapTotal|SwapFree)_bytes|load(1|5|15)|filesystem_(size|avail)_bytes|network_(receive|transmit)_bytes_total|uname_info|time_seconds|boot_time_seconds)|container_.+|ev_backup_.+)$/
+            action: include
+
+    # Docker's json-file logs. Only new lines are shipped (the position is kept in the data volume).
+    - name: tail
+      tag: logs.docker
+      path: /var/lib/docker/containers/*/*-json.log
+      path_key: file
+      multiline.parser: docker
+      db: /fluent-bit/data/tail.db
+      mem_buf_limit: 8MB
+      skip_long_lines: on
+      refresh_interval: 10
+
+  filters:
+    # Names each line by compose service, drops other projects' containers, sets the level and the
+    # API's request fields (see logs.lua).
+    - name: lua
+      match: logs.docker
+      script: /fluent-bit/etc/logs.lua
+      call: process
+
+  outputs:
+    - name: prometheus_remote_write
+      match: metrics.backend
+      host: ${GRAFANA_PROM_HOST}
+      port: 443
+      uri: /api/prom/push
+      tls: on
+      tls.verify: on
+      http_user: ${GRAFANA_PROM_USER}
+      http_passwd: ${GRAFANA_CLOUD_TOKEN}
+      add_label:
+        - job english-vocab/backend
+        - instance ${SERVER_NAME}
+        - server ${SERVER_NAME}
+      retry_limit: 5
+
+    - name: prometheus_remote_write
+      match: metrics.host
+      host: ${GRAFANA_PROM_HOST}
+      port: 443
+      uri: /api/prom/push
+      tls: on
+      tls.verify: on
+      http_user: ${GRAFANA_PROM_USER}
+      http_passwd: ${GRAFANA_CLOUD_TOKEN}
+      add_label:
+        - job english-vocab/host
+        - instance ${SERVER_NAME}
+        - server ${SERVER_NAME}
+      retry_limit: 5
+
+    - name: loki
+      match: logs.docker
+      host: ${GRAFANA_LOKI_HOST}
+      port: 443
+      tls: on
+      tls.verify: on
+      http_user: ${GRAFANA_LOKI_USER}
+      http_passwd: ${GRAFANA_CLOUD_TOKEN}
+      labels: app=english-vocab, server=${SERVER_NAME}, service=$service, level=$level
+      structured_metadata: operation=$operation, outcome=$outcome, user_id=$user_id, req_id=$req_id, context=$context
+      remove_keys: service, level, operation, outcome, user_id, req_id, context
+      drop_single_key: raw
+      retry_limit: 5
