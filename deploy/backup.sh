@@ -11,5 +11,18 @@ docker compose exec -T mysql sh -c \
   | gzip > "$file"
 echo "Saved $file ($(du -h "$file" | cut -f1))"
 
+# For monitoring (Alloy reads backups/metrics): when the last backup succeeded and how big it was.
+# Written only after a successful dump, so a failing backup shows up as an old timestamp.
+mkdir -p backups/metrics
+{
+  echo "# HELP ev_backup_last_success_timestamp_seconds When the last database backup succeeded."
+  echo "# TYPE ev_backup_last_success_timestamp_seconds gauge"
+  echo "ev_backup_last_success_timestamp_seconds $(date +%s)"
+  echo "# HELP ev_backup_size_bytes Size of the last database backup (gzipped)."
+  echo "# TYPE ev_backup_size_bytes gauge"
+  echo "ev_backup_size_bytes $(wc -c <"$file" | tr -d ' ')"
+} >backups/metrics/backup.prom.tmp
+mv backups/metrics/backup.prom.tmp backups/metrics/backup.prom
+
 # Keep the 14 newest.
 ls -1t backups/db-*.sql.gz | tail -n +15 | xargs -r rm --

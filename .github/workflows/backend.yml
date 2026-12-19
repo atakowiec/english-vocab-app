@@ -3,7 +3,8 @@
 #  - Push to master: the same, then build the production image, publish it to GitHub Container
 #    Registry and deploy it to the server (Mikrus zoe200) over SSH. The run fails if the new API
 #    doesn't become healthy.
-# Needs the repository secrets DEPLOY_SSH_KEY and CLOUDFLARE_TUNNEL_TOKEN (see DEPLOY.md).
+# Needs the repository secrets DEPLOY_SSH_KEY and CLOUDFLARE_TUNNEL_TOKEN, and optionally
+# GRAFANA_CLOUD_TOKEN for monitoring (see DEPLOY.md).
 name: Backend
 
 on:
@@ -68,6 +69,8 @@ jobs:
           # Mikrus runs on x86-64.
           platforms: linux/amd64
           push: true
+          build-args: |
+            APP_VERSION=${{ github.sha }}
           tags: |
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ github.sha }}
@@ -119,17 +122,21 @@ jobs:
       - name: Copy the deploy files
         working-directory: deploy
         run: |
-          ssh server "mkdir -p ~/$REMOTE_DIR"
+          ssh server "mkdir -p ~/$REMOTE_DIR/alloy"
           scp docker-compose.yml .env.example install.sh update.sh backup.sh "server:$REMOTE_DIR/"
+          scp alloy/config.alloy "server:$REMOTE_DIR/alloy/"
 
       - name: Install / update and wait for a healthy API
         env:
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
-        # The token goes over stdin, so it never shows up in a command line on the server. It is
-        # only written to the server's .env the first time (install.sh keeps an existing value).
+          # Optional: without it the monitoring (Alloy) stays off.
+          GRAFANA_CLOUD_TOKEN: ${{ secrets.GRAFANA_CLOUD_TOKEN }}
+        # The tokens go over stdin, so they never show up in a command line on the server. The tunnel
+        # token is only written to the server's .env the first time; the Grafana token replaces the
+        # saved one whenever the secret is set.
         run: |
-          printf '%s\n' "$CLOUDFLARE_TUNNEL_TOKEN" | ssh server \
-            "cd ~/$REMOTE_DIR && chmod +x install.sh update.sh backup.sh && read -r t && TUNNEL_TOKEN=\"\$t\" ./install.sh"
+          printf '%s\n%s\n' "$CLOUDFLARE_TUNNEL_TOKEN" "$GRAFANA_CLOUD_TOKEN" | ssh server \
+            "cd ~/$REMOTE_DIR && chmod +x install.sh update.sh backup.sh && read -r t && read -r g && TUNNEL_TOKEN=\"\$t\" GRAFANA_CLOUD_TOKEN=\"\$g\" ./install.sh"
 
       - name: Running version
         run: ssh server "cd ~/$REMOTE_DIR && docker compose ps && docker image inspect --format '{{index .RepoDigests 0}}' $IMAGE:latest"

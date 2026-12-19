@@ -10,6 +10,7 @@ import { UserService } from '../user/user.service';
 import { AuthPayload } from './dto/auth-payload.dto';
 import { AppEnv } from '../config/env.validation';
 import { ACCESS_TOKEN_TTL, JWT_ALGORITHM, REFRESH_TOKEN_TTL, RefreshTokenPayload } from './token.types';
+import { countAuthEvent } from '../metrics/metrics';
 
 /**
  * Compared against when the email does not exist, so a failed login takes the same time
@@ -53,12 +54,14 @@ export class AuthService {
 
     if (conflictErrors.email || conflictErrors.name) {
       this.logger.warn(`Registration conflict for name=${name}: ${Object.keys(conflictErrors).join(', ')}`);
+      countAuthEvent('register_conflict');
       throw new ConflictException(conflictErrors);
     }
 
     const hashed = await bcrypt.hash(password, 10);
     await this.usersRepo.save({ email, name, password: hashed });
     this.logger.log(`User registered: name=${name}`);
+    countAuthEvent('register');
     return true;
   }
 
@@ -69,10 +72,12 @@ export class AuthService {
 
     if (user && passwordMatches) {
       this.logger.log(`User validated: id=${user.id}`);
+      countAuthEvent('login');
       return user;
     }
 
     this.logger.warn('Invalid login attempt');
+    countAuthEvent('login_failed');
     throw new UnauthorizedException({
       general: 'Invalid credentials',
     });
@@ -104,6 +109,15 @@ export class AuthService {
   }
 
   async verifyRefreshToken(refreshToken: string): Promise<AuthPayload> {
+    try {
+      return await this.checkRefreshToken(refreshToken);
+    } catch (error) {
+      countAuthEvent('refresh_failed');
+      throw error;
+    }
+  }
+
+  private async checkRefreshToken(refreshToken: string): Promise<AuthPayload> {
     if (!refreshToken) {
       this.logger.warn('Refresh token is missing');
       throw new UnauthorizedException('Refresh token is missing');

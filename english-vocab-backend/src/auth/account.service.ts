@@ -8,6 +8,7 @@ import { MailService } from '../mail/mail.service';
 import { AuthService } from './auth.service';
 import { AuthPayload } from './dto/auth-payload.dto';
 import { isValidTimezone } from '../utils/timezone.util';
+import { countAuthEvent } from '../metrics/metrics';
 
 export const RESET_CODE_TTL_MINUTES = 15;
 /** Wrong codes allowed per emailed code; after that a new one has to be requested. */
@@ -38,6 +39,7 @@ export class AccountService {
 
     const updated = await this.setPassword(user, newPassword);
     this.logger.log(`Password changed: user id=${user.id}`);
+    countAuthEvent('password_changed');
     return await this.authService.login(updated);
   }
 
@@ -68,6 +70,7 @@ export class AccountService {
     // Answers, sessions, progress and reports all cascade from the user.
     await this.usersRepo.delete({ id: user.id });
     this.logger.log(`Account deleted: user id=${user.id}`);
+    countAuthEvent('account_deleted');
     return true;
   }
 
@@ -76,6 +79,7 @@ export class AccountService {
    * exists for the address.
    */
   async requestPasswordReset(email: string): Promise<boolean> {
+    countAuthEvent('password_reset_requested');
     const user = await this.usersRepo.findOne({ where: { email } });
     if (!user) {
       this.logger.warn('Password reset requested for an unknown email');
@@ -105,7 +109,10 @@ export class AccountService {
     const user = await this.usersRepo.findOne({ where: { email } });
     const pending =
       user?.passwordResetHash && user.passwordResetExpiresAt && user.passwordResetExpiresAt.getTime() > Date.now();
-    if (!user || !pending) throw new BadRequestException({ code: WRONG_CODE });
+    if (!user || !pending) {
+      countAuthEvent('password_reset_failed');
+      throw new BadRequestException({ code: WRONG_CODE });
+    }
 
     if (user.passwordResetAttempts >= RESET_CODE_MAX_ATTEMPTS) {
       throw new BadRequestException({ code: 'Too many wrong codes. Request a new one.' });
@@ -113,11 +120,13 @@ export class AccountService {
 
     if (!(await bcrypt.compare(code, user.passwordResetHash!))) {
       await this.usersRepo.increment({ id: user.id }, 'passwordResetAttempts', 1);
+      countAuthEvent('password_reset_failed');
       throw new BadRequestException({ code: WRONG_CODE });
     }
 
     const updated = await this.setPassword(user, newPassword);
     this.logger.log(`Password reset: user id=${user.id}`);
+    countAuthEvent('password_reset');
     return await this.authService.login(updated);
   }
 

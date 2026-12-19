@@ -16,6 +16,9 @@ RUN npx nest build
 # --- runtime: production dependencies, compiled code, the word seed ------------------------------
 FROM node:22-bookworm-slim
 WORKDIR /app
+# The git commit, set by CI; shown as the version label of the ev_app_info metric.
+ARG APP_VERSION=dev
+ENV APP_VERSION=$APP_VERSION
 ENV NODE_ENV=production \
     PUPPETEER_SKIP_DOWNLOAD=true \
     PORT=3000
@@ -28,7 +31,8 @@ COPY docker-entrypoint.sh docker-healthcheck.js ./
 RUN chmod +x docker-entrypoint.sh
 
 USER node
-EXPOSE 3000
+# 3000: the API (published through the tunnel). 9464: Prometheus metrics, internal only.
+EXPOSE 3000 9464
 # Generous start period: migrations and the first word seed run before the API starts.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 CMD ["node", "docker-healthcheck.js"]
 ENTRYPOINT ["./docker-entrypoint.sh"]

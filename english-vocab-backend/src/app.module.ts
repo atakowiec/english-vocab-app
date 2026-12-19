@@ -18,6 +18,10 @@ import { buildDataSourceOptions } from './config/database';
 import { DatabaseTimezoneCheck } from './config/database-timezone.check';
 import { maxRootFields } from './config/graphql-limits';
 import { clientIpTracker } from './auth/client-ip';
+import { LoggerModule } from 'nestjs-pino';
+import { loggerParams } from './config/logger';
+import { MetricsModule } from './metrics/metrics.module';
+import { graphqlMetricsPlugin } from './metrics/graphql-metrics.plugin';
 
 @Module({
   imports: [
@@ -25,6 +29,14 @@ import { clientIpTracker } from './auth/client-ip';
     ConfigModule.forRoot({
       isGlobal: true,
       validate: validateEnv,
+    }),
+    LoggerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<AppEnv, true>) =>
+        loggerParams({
+          level: config.get('LOG_LEVEL', { infer: true }),
+          production: config.get('NODE_ENV', { infer: true }) === 'production',
+        }),
     }),
     GraphQLModule.forRootAsync<ApolloDriverConfig>({
       driver: ApolloDriver,
@@ -39,6 +51,8 @@ import { clientIpTracker } from './auth/client-ip';
         introspection: config.get('NODE_ENV', { infer: true }) !== 'production',
         // At most a few top-level fields per request: no repeating a field thousands of times.
         validationRules: [maxRootFields()],
+        // Request counts, durations and outcomes for Prometheus (see metrics/).
+        plugins: [graphqlMetricsPlugin()],
       }),
     }),
     TypeOrmModule.forRootAsync({
@@ -69,6 +83,7 @@ import { clientIpTracker } from './auth/client-ip';
     LearningModule,
     UserDataModule,
     AchievementsModule,
+    MetricsModule,
   ],
   controllers: [],
   providers: [DatabaseTimezoneCheck],

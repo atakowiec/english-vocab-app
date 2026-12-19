@@ -20,10 +20,24 @@ docker compose version >/dev/null 2>&1 || fail "The Docker Compose plugin is mis
 # Random [A-Za-z0-9] string: safe in .env, URLs and shell, no escaping needed.
 secret() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 48; }
 
-# Sets KEY in .env, but only if it is still empty there.
+# Sets KEY in .env, but only if it is still empty there (adds it if .env doesn't have it yet).
 fill() {
-  awk -v k="$1" -v v="$2" 'BEGIN { FS = OFS = "=" } $1 == k && $2 == "" { print k "=" v; next } { print }' .env >.env.tmp
-  cat .env.tmp >.env && rm -f .env.tmp
+  if grep -qE "^$1=" .env; then
+    awk -v k="$1" -v v="$2" 'BEGIN { FS = OFS = "=" } $1 == k && $2 == "" { print k "=" v; next } { print }' .env >.env.tmp
+    cat .env.tmp >.env && rm -f .env.tmp
+  else
+    printf '%s=%s\n' "$1" "$2" >>.env
+  fi
+}
+
+# Sets KEY in .env to VALUE, replacing what is there.
+set_value() {
+  if grep -qE "^$1=" .env; then
+    awk -v k="$1" -v v="$2" 'BEGIN { FS = OFS = "=" } $1 == k { print k "=" v; next } { print }' .env >.env.tmp
+    cat .env.tmp >.env && rm -f .env.tmp
+  else
+    printf '%s=%s\n' "$1" "$2" >>.env
+  fi
 }
 
 value_of() { grep -E "^$1=" .env | head -n 1 | cut -d= -f2-; }
@@ -36,7 +50,7 @@ else
   step "Keeping the existing .env"
 fi
 chmod 600 .env
-for key in MYSQL_ROOT_PASSWORD DB_PASSWORD JWT_ACCESS_SECRET JWT_REFRESH_SECRET; do
+for key in MYSQL_ROOT_PASSWORD DB_PASSWORD JWT_ACCESS_SECRET JWT_REFRESH_SECRET MONITOR_DB_PASSWORD; do
   fill "$key" "$(secret)"
 done
 
@@ -50,9 +64,22 @@ if [ -z "$(value_of TUNNEL_TOKEN)" ]; then
   [ -n "$token" ] || fail "TUNNEL_TOKEN is empty. Run again and paste it, or put it in $here/.env."
   fill TUNNEL_TOKEN "$token"
 fi
-# From here on .env is the only source: compose prefers shell variables over .env, so a TUNNEL_TOKEN
-# given on the command line (even an empty one) must not override the saved value.
-unset TUNNEL_TOKEN
+# Monitoring (Grafana Cloud): a token given on the command line (CI) replaces the saved one, so
+# rotating it is just updating the secret. With a token, the "monitoring" profile (Alloy) runs.
+if [ -n "${GRAFANA_CLOUD_TOKEN:-}" ]; then
+  set_value GRAFANA_CLOUD_TOKEN "$GRAFANA_CLOUD_TOKEN"
+fi
+if [ -n "$(value_of GRAFANA_CLOUD_TOKEN)" ]; then
+  set_value COMPOSE_PROFILES monitoring
+  step "Monitoring is on (Grafana Cloud)"
+else
+  set_value COMPOSE_PROFILES ""
+fi
+mkdir -p backups/metrics
+
+# From here on .env is the only source: compose prefers shell variables over .env, so a token given
+# on the command line (even an empty one) must not override the saved value.
+unset TUNNEL_TOKEN GRAFANA_CLOUD_TOKEN COMPOSE_PROFILES
 
 chmod +x update.sh backup.sh
 
@@ -85,6 +112,19 @@ while :; do
   waited=$((waited + 5))
 done
 echo "✓ API is up"
+
+# Read-only MySQL user for the monitoring collector (server status and table sizes, no data).
+step "Updating the read-only monitoring user in MySQL"
+# The SQL goes over stdin, so the password never shows up in a process list. Generated passwords
+# are [A-Za-z0-9] only, so they need no escaping inside the quotes.
+monitor_pw=$(value_of MONITOR_DB_PASSWORD)
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot' <<SQL ||
+CREATE USER IF NOT EXISTS 'monitor'@'%' IDENTIFIED BY '$monitor_pw' WITH MAX_USER_CONNECTIONS 2;
+ALTER USER 'monitor'@'%' IDENTIFIED BY '$monitor_pw' WITH MAX_USER_CONNECTIONS 2;
+GRANT PROCESS, REPLICATION CLIENT ON *.* TO 'monitor'@'%';
+GRANT SELECT ON performance_schema.* TO 'monitor'@'%';
+SQL
+  echo "! Could not update the monitoring user (MySQL metrics will be missing)."
 
 # --- 4. cron -------------------------------------------------------------------------------------
 # Nightly database backup. New versions are deployed by GitHub Actions (see DEPLOY.md); without CI,

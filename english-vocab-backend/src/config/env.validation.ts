@@ -40,7 +40,19 @@ export type AppEnv = {
   SMTP_USER: string;
   SMTP_PASSWORD: string;
   MAIL_FROM: string;
+
+  /** Minimum log level (pino): fatal, error, warn, info, debug, trace or silent. */
+  LOG_LEVEL: string;
+  /**
+   * Port of the internal Prometheus endpoint (/metrics). Never published: only the metrics collector
+   * in the same Docker network reads it, and the tunnel only forwards PORT.
+   */
+  METRICS_PORT: number;
+  /** Shown as the version label of the app_info metric (the image's git commit). */
+  APP_VERSION: string;
 };
+
+export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 
 const MIN_SECRET_LENGTH = 32;
 
@@ -95,9 +107,17 @@ export function validateEnv(raw: Record<string, unknown>): AppEnv {
   const mailFrom = str('MAIL_FROM', '');
   if (smtpHost && !mailFrom) errors.push('MAIL_FROM is required when SMTP_HOST is set');
 
+  const logLevel = str('LOG_LEVEL', 'info').toLowerCase();
+  if (!(LOG_LEVELS as readonly string[]).includes(logLevel)) {
+    errors.push(`LOG_LEVEL must be one of ${LOG_LEVELS.join(', ')}`);
+  }
+  const port = int('PORT', 3000);
+  const metricsPort = int('METRICS_PORT', 9464);
+  if (metricsPort === port) errors.push('METRICS_PORT must differ from PORT');
+
   const env: AppEnv = {
     NODE_ENV: nodeEnv,
-    PORT: int('PORT', 3000),
+    PORT: port,
     DB_HOST: str('DB_HOST', 'localhost'),
     DB_PORT: int('DB_PORT', 3306),
     DB_USERNAME: str('DB_USERNAME'),
@@ -119,6 +139,9 @@ export function validateEnv(raw: Record<string, unknown>): AppEnv {
     SMTP_USER: str('SMTP_USER', ''),
     SMTP_PASSWORD: str('SMTP_PASSWORD', ''),
     MAIL_FROM: mailFrom,
+    LOG_LEVEL: logLevel,
+    METRICS_PORT: metricsPort,
+    APP_VERSION: str('APP_VERSION', 'dev'),
   };
 
   if (errors.length) {

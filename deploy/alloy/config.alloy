@@ -1,0 +1,261 @@
+// Grafana Alloy: collects metrics and logs on the server and pushes them to Grafana Cloud.
+// Runs as the "alloy" service in docker-compose.yml (only when GRAFANA_CLOUD_TOKEN is set).
+// Nothing here listens on a public port; Alloy only connects out to Grafana Cloud.
+//
+//   metrics: the API (backend:9464), MySQL, containers (cAdvisor), the server (CPU, memory, disk)
+//            and the last database backup (textfile written by backup.sh)
+//   logs:    every container of this compose project, with the level as a label
+
+// --- where to send -------------------------------------------------------------------------------
+
+prometheus.remote_write "cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_PROM_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_PROM_USER")
+      password = sys.env("GRAFANA_CLOUD_TOKEN")
+    }
+  }
+
+  external_labels = {
+    server = sys.env("SERVER_NAME"),
+  }
+}
+
+loki.write "cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_LOKI_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_LOKI_USER")
+      password = sys.env("GRAFANA_CLOUD_TOKEN")
+    }
+  }
+
+  external_labels = {
+    server = sys.env("SERVER_NAME"),
+  }
+}
+
+// --- the API --------------------------------------------------------------------------------------
+
+prometheus.scrape "backend" {
+  targets         = [{"__address__" = "backend:9464", "job" = "english-vocab/backend"}]
+  scrape_interval = "30s"
+  forward_to      = [prometheus.remote_write.cloud.receiver]
+}
+
+// --- MySQL (read-only "monitor" user, created by install.sh) --------------------------------------
+
+prometheus.exporter.mysql "db" {
+  data_source_name = sys.env("MYSQL_MONITOR_DSN")
+}
+
+prometheus.scrape "mysql" {
+  targets         = prometheus.exporter.mysql.db.targets
+  job_name        = "english-vocab/mysql"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.relabel.mysql.receiver]
+}
+
+// Keep the series the dashboards use; the exporter offers hundreds more.
+prometheus.relabel "mysql" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "mysql_up|mysql_global_status_(uptime|threads_connected|threads_running|questions|slow_queries|connections|aborted_connects|innodb_buffer_pool_(pages_data|pages_total|read_requests|reads)|bytes_(received|sent)|commands_total)|mysql_global_variables_(max_connections|innodb_buffer_pool_size)|mysql_version_info"
+    action        = "keep"
+  }
+  forward_to = [prometheus.remote_write.cloud.receiver]
+}
+
+// --- containers (cAdvisor) -----------------------------------------------------------------------
+
+prometheus.exporter.cadvisor "containers" {
+  docker_host      = "unix:///var/run/docker.sock"
+  docker_only      = true
+  storage_duration = "2m"
+}
+
+prometheus.scrape "containers" {
+  targets         = prometheus.exporter.cadvisor.containers.targets
+  job_name        = "english-vocab/containers"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.relabel.containers.receiver]
+}
+
+// Only this project's containers, only the series the dashboards use, named by compose service.
+prometheus.relabel "containers" {
+  rule {
+    source_labels = ["container_label_com_docker_compose_project"]
+    regex         = "english-vocab"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__name__"]
+    regex         = "container_(cpu_usage_seconds_total|memory_working_set_bytes|memory_usage_bytes|spec_memory_limit_bytes|network_(receive|transmit)_bytes_total|start_time_seconds|last_seen|fs_usage_bytes)"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+
+  rule {
+    target_label = "instance"
+    replacement  = sys.env("SERVER_NAME")
+  }
+
+  rule {
+    regex  = "container_label_.+|id|image|name"
+    action = "labeldrop"
+  }
+  forward_to = [prometheus.remote_write.cloud.receiver]
+}
+
+// --- the server and the last backup ---------------------------------------------------------------
+
+prometheus.exporter.unix "host" {
+  procfs_path     = "/host/proc"
+  sysfs_path      = "/host/sys"
+  rootfs_path     = "/host/root"
+  set_collectors  = ["cpu", "meminfo", "loadavg", "filesystem", "netdev", "uname", "time", "textfile"]
+
+  filesystem {
+    mount_points_exclude = "^/(dev|proc|run|sys|var/lib/docker/.+)($|/)"
+    fs_types_exclude     = "^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs|tmpfs|shm)$"
+  }
+
+  // backup.sh writes ev_backup_last_success_timestamp_seconds and ev_backup_size_bytes here.
+  textfile {
+    directory = "/textfile"
+  }
+}
+
+prometheus.scrape "host" {
+  targets         = prometheus.exporter.unix.host.targets
+  job_name        = "english-vocab/host"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.relabel.host.receiver]
+}
+
+prometheus.relabel "host" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "node_(cpu_seconds_total|memory_(MemTotal|MemAvailable|SwapTotal|SwapFree)_bytes|load(1|5|15)|filesystem_(size|avail)_bytes|network_(receive|transmit)_bytes_total|uname_info|time_seconds|boot_time_seconds)|ev_backup_.+"
+    action        = "keep"
+  }
+
+  // Disk: only the root filesystem (the server's 10 GB).
+  rule {
+    source_labels = ["__name__", "mountpoint"]
+    regex         = "node_filesystem_.+;(/.+|[^/].*)"
+    action        = "drop"
+  }
+
+  // A stable instance name instead of the Alloy container's id.
+  rule {
+    target_label = "instance"
+    replacement  = sys.env("SERVER_NAME")
+  }
+  forward_to = [prometheus.remote_write.cloud.receiver]
+}
+
+// --- logs -----------------------------------------------------------------------------------------
+
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "logs" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex         = "english-vocab"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "containers" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.relabel.logs.output
+  relabel_rules = discovery.relabel.logs.rules
+  forward_to    = [loki.process.logs.receiver]
+}
+
+loki.process "logs" {
+  // The API logs one JSON object per line (pino): level as a label, the rest as structured metadata
+  // (searchable without creating a stream per user or request).
+  stage.match {
+    selector = "{service=\"backend\"}"
+
+    stage.json {
+      expressions = {
+        level     = "level",
+        operation = "operation",
+        outcome   = "outcome",
+        user_id   = "userId",
+        req_id    = "req.id",
+        context   = "context",
+      }
+    }
+
+    stage.labels {
+      values = { level = "" }
+    }
+
+    stage.structured_metadata {
+      values = { operation = "", outcome = "", user_id = "", req_id = "", context = "" }
+    }
+  }
+
+  // MySQL: "[Note]", "[Warning]", "[ERROR]", "[System]".
+  stage.match {
+    selector = "{service=\"mysql\"}"
+
+    stage.regex {
+      expression = "\\[(?P<level>Note|Warning|ERROR|System)\\]"
+    }
+
+    stage.template {
+      source   = "level"
+      template = "{{ if eq .Value \"ERROR\" }}error{{ else if eq .Value \"Warning\" }}warn{{ else if .Value }}info{{ end }}"
+    }
+
+    stage.labels {
+      values = { level = "" }
+    }
+  }
+
+  // cloudflared: "2026-12-18T20:05:36Z INF Registered tunnel connection ..."
+  stage.match {
+    selector = "{service=\"cloudflared\"}"
+
+    stage.regex {
+      expression = "^\\S+ (?P<level>DBG|INF|WRN|ERR)"
+    }
+
+    stage.template {
+      source   = "level"
+      template = "{{ if eq .Value \"ERR\" }}error{{ else if eq .Value \"WRN\" }}warn{{ else if eq .Value \"DBG\" }}debug{{ else if .Value }}info{{ end }}"
+    }
+
+    stage.labels {
+      values = { level = "" }
+    }
+  }
+
+  stage.static_labels {
+    values = { app = "english-vocab" }
+  }
+
+  forward_to = [loki.write.cloud.receiver]
+}

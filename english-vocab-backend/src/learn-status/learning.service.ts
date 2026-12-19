@@ -16,6 +16,7 @@ import { Language, LearningMode, LearningPhase, LearningSubMode } from '../app.t
 import { levenshtein } from '../utils/levenshtein.util';
 import { DEFAULT_SESSION_SIZE, isStrong, LearningProgressService } from './learning-progress.service';
 import SessionSummaryDto from './dto/session-summary.dto';
+import { learningSessions } from '../metrics/metrics';
 
 export const MAX_ANSWERS_PER_BATCH = 50;
 /**
@@ -217,12 +218,14 @@ export class LearningService {
     // Learning sessions that were left without ending (app closed) still move word progress.
     await this.progressService.evaluateAbandonedSessions(user);
 
-    return await this.sessionRepository.save({
+    const session = await this.sessionRepository.save({
       user: { id: user.id },
       session_start: new Date(),
       mode,
       active: true,
     });
+    learningSessions.inc({ mode, event: 'started' });
+    return session;
   }
 
   /**
@@ -234,6 +237,7 @@ export class LearningService {
 
     const session = await this.sessionRepository.findOne({ where: { id: sessionId, user: { id: user.id } } });
     if (!session) throw new NotFoundException('Learning session not found');
+    learningSessions.inc({ mode: session.mode, event: 'ended' });
 
     if (session.mode === LearningMode.LEARNING) {
       const summary = await this.progressService.evaluateSession(session.id, true);

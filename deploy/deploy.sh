@@ -16,8 +16,9 @@ dir=english-vocab
 
 cd "$(dirname "$0")"
 echo "→ Copying the deploy files to $target:~/$dir"
-ssh -p "$port" "$target" "mkdir -p ~/$dir"
+ssh -p "$port" "$target" "mkdir -p ~/$dir/alloy"
 scp -P "$port" docker-compose.yml .env.example install.sh update.sh backup.sh "$target:$dir/"
+scp -P "$port" alloy/config.alloy "$target:$dir/alloy/"
 
 echo "→ Running install.sh on the server"
 ssh -t -p "$port" "$target" "cd ~/$dir && chmod +x install.sh update.sh backup.sh && ./install.sh"
